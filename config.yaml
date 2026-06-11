@@ -1,0 +1,13 @@
+
+order: 2
+initial_roughness: 20.0
+tau: 1.0e-6
+tend: 3
+lamdba: 1.0e-2
+M: 1
+vtkoutput: true
+solver: "Newton"
+amr: false
+
+t_final: 1
+save_every: 1
