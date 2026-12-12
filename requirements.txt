@@ -1,0 +1,7 @@
+# NGSolve dev build 6.2.2404-51-gaa4ae2b4e (wheel metadata 6.2.2404.post51),
+# not available on PyPI; tests/regression goldens are tied to this exact build.
+ngsolve==6.2.2404.post51
+netgen-mesher==6.2.2404.post16
+numpy==2.0.1
+PyYAML==6.0.2
+pytest==9.2.0

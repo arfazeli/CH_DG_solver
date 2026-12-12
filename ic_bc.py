@@ -2,12 +2,13 @@ import numpy as np
 from ngsolve import CoefficientFunction
 
 
-def set_initial_conditions(solver):
+def set_initial_conditions(solver, seed=42):
     """ Each element independently gets 0 or 1.
 
     Parameters
     ----------
     solver : CahnHilliardSolver  (from ch.py)
+    seed   : int  RNG seed for the per-element values
     """
     gf_c = solver.s.components[0]
     vec  = gf_c.vec.FV().NumPy()
@@ -15,7 +16,7 @@ def set_initial_conditions(solver):
     n_el       = solver.mesh.ne
     dof_per_el = len(vec) // n_el
 
-    rng    = np.random.default_rng(seed=42)
+    rng    = np.random.default_rng(seed=seed)
     values = rng.integers(0, 2, size=n_el).astype(float)
 
     for i in range(n_el):

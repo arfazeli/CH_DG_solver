@@ -1,0 +1,142 @@
+"""Golden regression snapshots for the CH and CHNS solvers.
+
+    python tests/regression/make_snapshots.py           # (re)write tests/regression/*.npz
+    python tests/regression/make_snapshots.py --check   # run every case twice in tmp, compare
+
+CHNS cases need env CHNS_SRC pointing at a CHNS_DG_solver checkout.
+Each case runs in its own subprocess: the two repos share module names
+(weakform, solver, ic_bc, ...) and module-level state.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import types
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+CH_ROOT = HERE.parents[1]
+CASES = ["ch_random", "chns_h_interface", "chns_agg_bubble"]
+RTOL = 1e-12
+
+
+# ── cases (run inside the child process) ─────────────────────────────────────
+
+def case_ch_random():
+    os.chdir(CH_ROOT)                      # config.yaml is read from cwd
+    sys.path.insert(0, str(CH_ROOT))
+    sys.modules["netgen.gui"] = types.ModuleType("netgen.gui")  # headless: ch.py imports it
+    from netgen.geom2d import unit_square
+    from ngsolve import Mesh
+    from config import params
+    from ch import CahnHilliardSolver
+    from ic_bc import set_initial_conditions
+
+    assert (params.order, params.tau, params.amr) == (2, 1e-6, False), "config.yaml changed"
+    ch = CahnHilliardSolver(Mesh(unit_square.GenerateMesh(maxh=0.1)))
+    set_initial_conditions(ch, seed=42)
+    ch._rebuild_solver_objects()
+    for _ in range(5):
+        ch.time_step()
+    return {"c": ch.s.components[0].vec.FV().NumPy().copy(),
+            "mu": ch.s.components[1].vec.FV().NumPy().copy()}
+
+
+def _chns_run(mesh_fn, steps=3, **overrides):
+    src = os.environ.get("CHNS_SRC")
+    if not src:
+        sys.exit("CHNS_SRC is not set")
+    sys.path.insert(0, src)
+    import user_settings as params
+    for k, v in overrides.items():
+        setattr(params, k, v)
+    from chns import CHNSSolver
+    from ic_bc import set_initial_conditions
+
+    chns = CHNSSolver(mesh_fn(params))
+    set_initial_conditions(chns)
+    dt, hist = params.dt_init, []
+    for _ in range(steps):
+        accepted, dt_new, *_ = chns.adaptive_step(dt)
+        hist.append((dt, float(accepted), dt_new))
+        dt = dt_new
+    return {"s": chns.s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
+
+
+def case_chns_h_interface():
+    def mesh(p):
+        import ngsolve as ngs
+        from netgen.geom2d import unit_square
+        p.rho2, p.eta2 = p.rho1, p.eta1    # Model H requires matched phases
+        return ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))
+    # eps_ch: the default 0.0008 overflows helpers.tanh (exp(2u)) to NaN on the unit square
+    return _chns_run(mesh, model="H", IC_TYPE="perturbed_interface", eps_ch=0.01)
+
+
+def case_chns_agg_bubble():
+    def mesh(p):
+        import ngsolve as ngs
+        from netgen.geom2d import SplineGeometry
+        geo, L = SplineGeometry(), p.domain_L
+        geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
+        return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
+    return _chns_run(mesh, model="AGG", IC_TYPE="bubble")
+
+
+# ── driver ───────────────────────────────────────────────────────────────────
+
+def run_case(name, out):
+    """Run one case in a fresh interpreter, write it to `out`, return seconds."""
+    t0 = time.perf_counter()
+    subprocess.run([sys.executable, __file__, "--case", name, "--out", str(out)],
+                   check=True, stdout=subprocess.DEVNULL)
+    return time.perf_counter() - t0
+
+
+def max_rel_diff(a_path, b_path):
+    a, b = np.load(a_path), np.load(b_path)
+    assert sorted(a.files) == sorted(b.files), (a.files, b.files)
+    worst = 0.0
+    for k in a.files:
+        assert a[k].shape == b[k].shape, (k, a[k].shape, b[k].shape)
+        scale = max(np.abs(b[k]).max(), np.finfo(float).tiny)
+        worst = max(worst, np.abs(a[k] - b[k]).max() / scale)
+    return worst
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case")
+    ap.add_argument("--out")
+    ap.add_argument("--check", action="store_true")
+    args = ap.parse_args()
+
+    if args.case:
+        np.savez(args.out, **globals()["case_" + args.case]())
+        return
+
+    if not args.check:
+        for name in CASES:
+            print(f"{name}: {run_case(name, HERE / (name + '.npz')):.1f} s")
+        return
+
+    ok = True
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in CASES:
+            r1, r2 = Path(tmp, name + "_1.npz"), Path(tmp, name + "_2.npz")
+            t1, t2 = run_case(name, r1), run_case(name, r2)
+            d_runs = max_rel_diff(r1, r2)
+            d_gold = max_rel_diff(r1, HERE / (name + ".npz"))
+            good = d_runs <= RTOL and d_gold <= RTOL
+            ok &= good
+            print(f"{name}: run-vs-run {d_runs:.2e}  run-vs-golden {d_gold:.2e}  "
+                  f"time {t1:.1f}/{t2:.1f} s  {'OK' if good else 'FAIL'}")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()
