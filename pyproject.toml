@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "phasefield-dg"
+dynamic = ["version"]
+requires-python = ">=3.12"
+dependencies = [
+    "ngsolve==6.2.2404.post51",
+    "numpy==2.0.1",
+    "PyYAML==6.0.2",
+    "pytest==9.2.0",
+]
+
+[tool.setuptools]
+# flat repo root holds the legacy solver modules; package only phasefield_dg
+packages = ["phasefield_dg"]
+
+[tool.setuptools.dynamic]
+version = { attr = "phasefield_dg.__version__" }

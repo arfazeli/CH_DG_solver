@@ -16,3 +16,6 @@ solution/
 anim/
 anim.mov
 slurm-*.out
+*.egg-info/
+build/
+dist/
