@@ -19,3 +19,6 @@ slurm-*.out
 *.egg-info/
 build/
 dist/
+
+# Validation run output (npz frames, VTK, logs, plots)
+validation/out/
