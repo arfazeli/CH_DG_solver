@@ -1,21 +1,28 @@
 import numpy as np
 import ngsolve as ngs
-from netgen.geom2d import unit_square
+import pytest
+from netgen.geom2d import SplineGeometry
 
 from phasefield_dg import newton
 from phasefield_dg.dg import gradavg, ip_penalty, jump
 
-mesh = ngs.Mesh(unit_square.GenerateMesh(maxh=0.25))
-dS = ngs.dx(skeleton=True)
-n = ngs.specialcf.normal(2)
-alpha = ip_penalty(4, 1)
 dt = 0.1
-f = 1 + ngs.x
+
+
+# Build ngsolve objects per test from a fresh geometry, not at import from the
+# shared global unit_square: that segfaulted the full suite at random in netgen.
+@pytest.fixture
+def mesh():
+    geo = SplineGeometry()
+    geo.AddRectangle((0, 0), (1, 1), bcs=["bottom", "right", "top", "left"])
+    return ngs.Mesh(geo.GenerateMesh(maxh=0.25))
 
 
 def _ip(u, v):
+    n = ngs.specialcf.normal(2)
+    alpha = ip_penalty(4, 1)
     return (alpha * jump(u) * jump(v) - n * gradavg(u) * jump(v)
-            - n * gradavg(v) * jump(u)) * dS
+            - n * gradavg(v) * jump(u)) * ngs.dx(skeleton=True)
 
 
 def _setup(fes, a_terms, sold_cf, mass):
@@ -34,7 +41,8 @@ def _setup(fes, a_terms, sold_cf, mass):
     return a, b, s, sold
 
 
-def _scalar():
+def _scalar(mesh):
+    f = 1 + ngs.x
     fes = ngs.L2(mesh, order=1, dgjumps=True)
     u, v = fes.TnT()
     terms = dt * ((ngs.grad(u) * ngs.grad(v) + (u**3 + u - f) * v) * ngs.dx
@@ -42,7 +50,8 @@ def _scalar():
     return fes, _setup(fes, terms, ngs.sin(3 * ngs.x) * ngs.y, u * v)
 
 
-def _product():
+def _product(mesh):
+    f = 1 + ngs.x
     V = ngs.L2(mesh, order=1, dgjumps=True)
     fes = V * V
     (u, c), (v, q) = fes.TnT()
@@ -69,9 +78,9 @@ def _legacy_ch_newton_solve(s, mesh, rhs, b, sold, a, As, mstar, w):
     return wnorm
 
 
-def test_ch_style_matches_legacy():
+def test_ch_style_matches_legacy(mesh):
     tol = 1e-10
-    fes, (a, b, s, sold) = _scalar()
+    fes, (a, b, s, sold) = _scalar(mesh)
     mstar = b.mat.CreateMatrix()
     rhs, As, w = (s.vec.CreateVector() for _ in range(3))
     wnorm = 1e99
@@ -89,9 +98,9 @@ def test_ch_style_matches_legacy():
     np.testing.assert_allclose(s.vec.FV().NumPy(), ref, rtol=1e-12, atol=0)
 
 
-def test_chns_style_matches_legacy():
+def test_chns_style_matches_legacy(mesh):
     tol, maxits = 1e-10, 50
-    fes, (a, b, s, sold) = _product()
+    fes, (a, b, s, sold) = _product(mesh)
     # verbatim copy of legacy/chns/solver.py _build_invmat/_newton_step/_do_step
     mstar = b.mat.CreateMatrix()
     rhs, As, w = (s.vec.CreateVector() for _ in range(3))
@@ -128,8 +137,8 @@ def test_chns_style_matches_legacy():
     np.testing.assert_allclose(s.vec.FV().NumPy(), ref, rtol=1e-12, atol=0)
 
 
-def test_maxits_stops_unconverged():
-    fes, (a, b, s, sold) = _product()
+def test_maxits_stops_unconverged(mesh):
+    fes, (a, b, s, sold) = _product(mesh)
     res = newton.solve(s, sold, a, b, tol=1e-30, maxits=1, components=(0, 1))
     assert not res.converged and res.its == 1
     assert len(res.history) == res.its == 1
