@@ -1,4 +1,5 @@
 from netgen.geom2d import unit_square
+from netgen.csg import unit_cube
 from ngsolve import *
 import netgen.gui
 
@@ -56,7 +57,8 @@ class CahnHilliardSolver:
 
 
 def main():
-    mesh = Mesh(unit_square.GenerateMesh(maxh=0.04))
+    geo  = unit_cube if getattr(params, "dim", 2) == 3 else unit_square
+    mesh = Mesh(geo.GenerateMesh(maxh=0.04))
     ch   = CahnHilliardSolver(mesh)
 
     set_initial_conditions(ch)

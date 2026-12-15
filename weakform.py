@@ -17,7 +17,8 @@ def build_weakform(fes):
     """
     c, mu = fes.TrialFunction()
     q, v  = fes.TestFunction()
-    n     = specialcf.normal(2)
+    dim   = fes.mesh.dim
+    n     = specialcf.normal(dim)
     h     = specialcf.mesh_size
     alpha = 4 * params.order**2 / h
 
@@ -43,7 +44,8 @@ def build_weakform(fes):
     a += -lam * alpha * Jump(c) * Jump(v) * dx(skeleton=True)
 
     # ── convection ────────────────────────────────────────────────────────────
-    vel = CoefficientFunction((2, 2))
+    vel = tuple(getattr(params, "velocity", (2, 2)))
+    vel = CoefficientFunction(vel + (0,) * (dim - len(vel)))  # 2D default (2, 2) -> (2, 2, 0) in 3D
     a += tau * -c * vel * grad(q) * dx
     a += tau * c * IfPos(vel * n, vel * n, 0) * Jump(q) * dx(skeleton=True)
     a += tau * c * IfPos(vel * n, 0, vel * n) * Jump(q) * dx(skeleton=True)
