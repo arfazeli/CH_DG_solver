@@ -98,7 +98,11 @@ def main():
 
 
 def plot(rows, conv, km):
-    import matplotlib
+    try:
+        import matplotlib
+    except ImportError:
+        print("matplotlib not installed: skipping the plot (data is in the npz)")
+        return
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
