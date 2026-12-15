@@ -20,7 +20,7 @@ These are checks on the pure CH solver: `weakform.py` with the convection veloci
 .venv/bin/python validation/fecr_coarsening.py report
 ```
 
-Results go to `validation/out/`, which git ignores. That folder holds npz histories and frames, VTK series (`vtk_*/c.pvd`) and the plots. The 3D runs are too big for a laptop, so `cluster/ch3d.sbatch` runs them on a SLURM cluster; its header has the submit commands.
+Results go to `validation/out/`, which git ignores. That folder holds npz histories and frames, VTK series (`vtk_*/c.pvd`) and the plots.
 
 ## Case 1: growth rates
 
@@ -49,7 +49,7 @@ At c₀ = 0.5 the model overshoots in every run. At c₀ = 0.35 the measurement 
 
 ![coarsening](figures/fecr_coarsening.png)
 
-This doesn't settle whether the model is right. We fit two scales to three points, the 1 h point falls right at the start of the run, and the model is a 2D polynomial double well with constant mobility, not Fe–Cr thermodynamics. In 2D, c₀ = 0.35 also forms droplets, whereas the real alloy is interconnected. The 3D runs on the cluster deal with the dimension issue. Getting rid of the fitted scales would take a CALPHAD free energy, a gradient coefficient and a mobility as inputs.
+This doesn't settle whether the model is right. We fit two scales to three points, the 1 h point falls right at the start of the run, and the model is a 2D polynomial double well with constant mobility, not Fe–Cr thermodynamics. In 2D, c₀ = 0.35 also forms droplets, whereas the real alloy is interconnected. Getting rid of the fitted scales would take a CALPHAD free energy, a gradient coefficient and a mobility as inputs.
 
 ## Sources
 
