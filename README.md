@@ -72,4 +72,4 @@ which creates `cahnhilliard.pvd`.
 
 ## Sample Output
 
-![Phase field evolution](anim.gif)
+[![Spinodal decomposition of a 50/50 mixture, cutaway view](docs/media/spinodal.gif)](docs/media/spinodal.mp4)
