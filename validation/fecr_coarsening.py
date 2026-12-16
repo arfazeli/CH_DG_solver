@@ -176,7 +176,10 @@ def dg_run(c0, tag, legacy=False, maxh=0.02, dt_max=1e-6, box=1, dim=2):
 
 
 def fit(hist, use):
-    """Least squares in log space for d = L* l(t/T*), over the experimental points in `use`."""
+    """Fit d = L* l(t/T*) in log space, or return None if the history is too short."""
+    span = EXP_T[-1] / EXP_T[0]
+    if len(hist) < 2 or not 0 < hist[0, 0] * span <= hist[-1, 0]:
+        return None
     lt, ll = np.log(hist[:, 0]), np.log(hist[:, 1])
     best = None
     for lT in np.linspace(lt[0] - np.log(EXP_T[0]), lt[-1] - np.log(EXP_T[-1]), 4000):
@@ -209,6 +212,9 @@ def report(suffix=""):
     print(f"{'run':<28} {'pred 100h (nm)':>15} {'meas':>6} {'err %':>7} {'3pt rms log':>12} {'a_sim(1-100h)':>14}")
     for name, h in runs.items():
         r2 = fit(h, [0, 1])
+        if r2 is None:
+            print(f"{name}: skipped prediction (history must span at least a factor of 100 in time)")
+            continue
         r3 = fit(h, [0, 1, 2])
         a_sim = np.log(r3[3][2] / r3[3][0]) / np.log(100)
         print(f"{name:<28} {r2[3][2]:15.2f} {EXP_D[2]:6.1f} {100 * (r2[3][2] / EXP_D[2] - 1):7.1f}"
@@ -254,13 +260,22 @@ def sensitivity():
     cases += [(c0, 0.02, s, 2) for c0 in (0.5, 0.35) for s in (1, 2)]
     with Pool(6) as pool:
         res = pool.map(_sens_case, cases)
-    rows = [(*case, fit(h, [0, 1])[3][2]) for case, h in res]
-    np.savez(OUT / "sensitivity.npz", rows=np.array(rows), hists=np.array([h for _, h in res], dtype=object))
+    rows, hists = [], []
+    for case, h in res:
+        result = fit(h, [0, 1])
+        if result is None:
+            print(f"{case}: skipped prediction (history must span at least a factor of 100 in time)")
+            continue
+        rows.append((*case, result[3][2]))
+        hists.append(h)
+    np.savez(OUT / "sensitivity.npz", rows=np.array(rows).reshape(-1, 5), hists=np.array(hists, dtype=object))
     print(f"{'c0':>5} {'amp':>6} {'seed':>4} {'box':>3} {'pred 100h (nm)':>15}")
     for r in rows:
         print(f"{r[0]:5.2f} {r[1]:6.3f} {r[2]:4d} {r[3]:3d} {r[4]:15.2f}")
     for c0 in (0.5, 0.35):
         p = np.array([r[4] for r in rows if r[0] == c0])
+        if not p.size:
+            continue
         print(f"c0={c0}: 100 h = {p.mean():.2f} +- {p.std():.2f} nm (range {p.min():.2f}-{p.max():.2f}),"
               f" measured {EXP_D[2]}")
 
