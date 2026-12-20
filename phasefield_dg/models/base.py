@@ -23,3 +23,8 @@ class Model(Protocol):
     def newton_options(self, fes) -> dict:
         """Keyword arguments for phasefield_dg.newton.solve."""
         ...
+
+    # Optional: adaptive models only; fixed-step models (CH) may omit it.
+    def error_tolerances(self) -> dict:
+        """{component index: local error tolerance} for AdaptiveStepDoubling."""
+        ...

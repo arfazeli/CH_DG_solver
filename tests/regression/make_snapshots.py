@@ -26,6 +26,8 @@ PKG_CASES = {  # package case -> golden it must match
     "pkg_ch_random": "ch_random",
     "pkgstep_chns_h_interface": "chns_h_interface",
     "pkgstep_chns_agg_bubble": "chns_agg_bubble",
+    "pkg_chns_h_interface": "chns_h_interface",
+    "pkg_chns_agg_bubble": "chns_agg_bubble",
 }
 
 
@@ -156,6 +158,66 @@ def case_pkg_ch_random():
         stepper.step(tau)
     return {"c": s.components[0].vec.FV().NumPy().copy(),
             "mu": s.components[1].vec.FV().NumPy().copy()}
+
+
+def _pkg_chns_run(cfg, mesh_fn, set_ic, steps=3):
+    """Package-only CHNS run; same construction order as legacy chns.py."""
+    import ngsolve as ngs
+    from phasefield_dg.models import get_model
+    from phasefield_dg.stepping import AdaptiveStepDoubling
+
+    ngs.SetNumThreads(cfg.runtime.num_threads)
+    mesh = mesh_fn(cfg)
+    model = get_model(cfg)
+    fes = model.spaces(mesh)
+    s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    ts = cfg.time_stepping
+    dt = ngs.Parameter(ts.dt_init)
+    a, b = model.forms(fes, dt, sold)
+    set_ic(s, sold, mesh, cfg)
+    stepper = AdaptiveStepDoubling(
+        s, sold, a, b, dt, mesh, newton_options=model.newton_options(fes),
+        tolerances=model.error_tolerances(), dt_min=ts.dt_min, dt_max=ts.dt_max,
+        reassemble_b=model.reassemble_b, taskmanager=True)
+    dt_val, hist = ts.dt_init, []
+    for _ in range(steps):
+        r = stepper.step(dt_val)
+        hist.append((dt_val, float(r.accepted), r.dt_new))
+        dt_val = r.dt_new
+    return {"s": s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
+
+
+def case_pkg_chns_h_interface():
+    sys.path.insert(0, str(CH_ROOT))
+    import ngsolve as ngs
+    from netgen.geom2d import unit_square
+    from phasefield_dg import ic
+    from phasefield_dg.config import Config
+    cfg = Config()
+    cfg.physics.model = "H"
+    cfg.physics.rho2, cfg.physics.eta2 = cfg.physics.rho1, cfg.physics.eta1
+    cfg.physics.eps_ch = 0.01
+    cfg.initial_condition.type = "perturbed_interface"
+    return _pkg_chns_run(cfg, lambda c: ngs.Mesh(unit_square.GenerateMesh(maxh=0.1)),
+                         ic.perturbed_interface)
+
+
+def case_pkg_chns_agg_bubble():
+    sys.path.insert(0, str(CH_ROOT))
+    import ngsolve as ngs
+    from netgen.geom2d import SplineGeometry
+    from phasefield_dg import ic
+    from phasefield_dg.config import Config
+
+    def mesh_fn(c):
+        geo, L = SplineGeometry(), c.discretisation.domain_L
+        geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
+        return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
+
+    cfg = Config()
+    cfg.physics.model = "AGG"
+    cfg.initial_condition.type = "bubble"
+    return _pkg_chns_run(cfg, mesh_fn, ic.bubble)
 
 
 # ── driver ───────────────────────────────────────────────────────────────────

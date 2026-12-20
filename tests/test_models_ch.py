@@ -19,8 +19,8 @@ def _cfg(model="CH"):
 
 def test_get_model():
     assert isinstance(get_model(_cfg("CH")), CHModel)
-    with pytest.raises(NotImplementedError):
-        get_model(_cfg("H"))
+    with pytest.raises(ValueError):
+        get_model(_cfg("XYZ"))
 
 
 def test_spaces(mesh):
