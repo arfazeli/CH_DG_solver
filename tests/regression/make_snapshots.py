@@ -22,6 +22,7 @@ HERE = Path(__file__).resolve().parent
 CH_ROOT = HERE.parents[1]
 CASES = ["ch_random", "chns_h_interface", "chns_agg_bubble"]
 RTOL = 1e-12
+PKG_CASES = {"pkg_ch_random": "ch_random"}  # package case -> golden it must match
 
 
 # ── cases (run inside the child process) ─────────────────────────────────────
@@ -85,6 +86,34 @@ def case_chns_agg_bubble():
         geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
         return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
     return _chns_run(mesh, model="AGG", IC_TYPE="bubble")
+
+
+def case_pkg_ch_random():
+    sys.path.insert(0, str(CH_ROOT))
+    import ngsolve as ngs
+    from netgen.geom2d import unit_square
+    from phasefield_dg import ic, newton
+    from phasefield_dg.config import (Config, DiscretisationConfig, PhysicsConfig,
+                                      TimeSteppingConfig)
+    from phasefield_dg.models import get_model
+
+    tau = 1e-6
+    cfg = Config(
+        physics=PhysicsConfig(model="CH", M_mob=1.0, lambda_ch=1e-2, velocity=(2.0, 2.0)),
+        discretisation=DiscretisationConfig(order=2, penalty_param=4.0),
+        time_stepping=TimeSteppingConfig(tau=tau, newton_tol=20.0, newton_maxits=100))
+    mesh = ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))
+    model = get_model(cfg)
+    fes = model.spaces(mesh)
+    s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    ic.random_binary(s, mesh, seed=42)
+    sold.vec.data = s.vec
+    a, b = model.forms(fes, ngs.Parameter(tau), sold)
+    for _ in range(5):
+        sold.vec.data = s.vec
+        newton.solve(s, sold, a, b, **model.newton_options(fes))
+    return {"c": s.components[0].vec.FV().NumPy().copy(),
+            "mu": s.components[1].vec.FV().NumPy().copy()}
 
 
 # ── driver ───────────────────────────────────────────────────────────────────

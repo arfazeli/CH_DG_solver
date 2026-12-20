@@ -24,6 +24,7 @@ class PhysicsConfig:
     lambda_ch: float = 1.0e-2
     g: float = 9.81
     initial_roughness: float = 20.0
+    velocity: tuple[float, ...] = (2.0, 2.0)
 
 
 @dataclass
@@ -108,6 +109,11 @@ def _canonical(key):
 
 
 def _coerce(key, value, typ):
+    if typ == tuple[float, ...]:
+        if isinstance(value, list) and all(
+                isinstance(x, (int, float)) and not isinstance(x, bool) for x in value):
+            return tuple(float(x) for x in value)
+        raise ValueError(f"config key {key!r}: expected a list of numbers, got {value!r}")
     if typ is float and isinstance(value, (int, float, str)) and not isinstance(value, bool):
         try:
             return float(value)  # YAML reads 1e-5 (no dot) as str, and 3 as int
@@ -140,6 +146,6 @@ def load_yaml(path) -> Config:
         if key in sections[sec]:
             raise ValueError(f"config key {key!r} given more than once")
         sections[sec][key] = _coerce(raw_key, value, typ)
-    if sections["physics"].get("model", "AGG") not in ("H", "AGG"):
-        raise ValueError(f"physics.model must be 'H' or 'AGG', got {sections['physics']['model']!r}")
+    if sections["physics"].get("model", "AGG") not in ("CH", "H", "AGG"):
+        raise ValueError(f"physics.model must be 'CH', 'H' or 'AGG', got {sections['physics']['model']!r}")
     return Config(**{name: cls(**sections[name]) for name, cls in _SECTIONS.items()})
