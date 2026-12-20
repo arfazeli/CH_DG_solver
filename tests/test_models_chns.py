@@ -80,6 +80,22 @@ def test_ic(ic_fn):
     ic_fn(s, sold, mesh, cfg)
     c = s.components[2]
     # points away from the diffuse interfaces (projection may overshoot near them)
-    for x, y in [(0.05, 0.05), (0.95, 0.95), (0.05, 0.95), (0.95, 0.05)]:
-        assert -1.0 - 1e-12 <= c(mesh(x, y)) <= 1.0 + 1e-12
+    points = [(0.05, 0.05), (0.95, 0.95), (0.05, 0.95), (0.95, 0.05)]
+    values = [c(mesh(x, y)) for x, y in points]
+    for val in values:
+        assert -1.0 - 1e-12 <= val <= 1.0 + 1e-12
+    # the expected phase at each point, so an IC that sets nothing fails
+    expected = {
+        "block": (1, -1, -1, -1),                # c = +1 in the lower-left quadrant
+        "perturbed_interface": (-1, 1, 1, -1),   # c = +1 above y = 0.5
+        "bubble": (1, 1, 1, 1),                  # corners lie outside the bubble
+    }
+    name = ic_fn.__name__
+    if name in expected:
+        np.testing.assert_allclose(values, expected[name], atol=1e-3)
+    else:  # spinodal: cell averages within mean +- noise, and not all equal
+        icfg = cfg.initial_condition
+        for val in values:
+            assert abs(val - icfg.spinodal_mean) <= icfg.spinodal_noise + 1e-12
+        assert max(values) - min(values) > 1e-3
     np.testing.assert_array_equal(sold.vec.FV().NumPy(), s.vec.FV().NumPy())
