@@ -22,7 +22,11 @@ HERE = Path(__file__).resolve().parent
 CH_ROOT = HERE.parents[1]
 CASES = ["ch_random", "chns_h_interface", "chns_agg_bubble"]
 RTOL = 1e-12
-PKG_CASES = {"pkg_ch_random": "ch_random"}  # package case -> golden it must match
+PKG_CASES = {  # package case -> golden it must match
+    "pkg_ch_random": "ch_random",
+    "pkgstep_chns_h_interface": "chns_h_interface",
+    "pkgstep_chns_agg_bubble": "chns_agg_bubble",
+}
 
 
 # ── cases (run inside the child process) ─────────────────────────────────────
@@ -47,7 +51,7 @@ def case_ch_random():
             "mu": ch.s.components[1].vec.FV().NumPy().copy()}
 
 
-def _chns_run(mesh_fn, steps=3, **overrides):
+def _chns_run(mesh_fn, steps=3, package_stepper=False, **overrides):
     src = os.environ.get("CHNS_SRC")
     if not src:
         sys.exit("CHNS_SRC is not set")
@@ -60,42 +64,78 @@ def _chns_run(mesh_fn, steps=3, **overrides):
 
     chns = CHNSSolver(mesh_fn(params))
     set_initial_conditions(chns)
+    if package_stepper:
+        sys.path.insert(0, str(CH_ROOT))
+        from phasefield_dg.stepping import AdaptiveStepDoubling
+        stepper = AdaptiveStepDoubling(
+            chns.s, chns.sold, chns.solver.a, chns.solver.b, chns.dt, chns.mesh,
+            newton_options=dict(tol=params.newton_tol, maxits=params.newton_maxits,
+                                components=(0, 2), freeze_jacobian=True,
+                                freedofs=chns.fes.FreeDofs()),
+            tolerances={0: params.local_tol_u, 2: params.local_tol},
+            dt_min=params.dt_min, dt_max=params.dt_max,
+            reassemble_b=(params.model == "AGG"))
+
+        def take_step(dt):
+            r = stepper.step(dt)
+            return r.accepted, r.dt_new
+    else:
+        def take_step(dt):
+            accepted, dt_new, *_ = chns.adaptive_step(dt)
+            return accepted, dt_new
     dt, hist = params.dt_init, []
     for _ in range(steps):
-        accepted, dt_new, *_ = chns.adaptive_step(dt)
+        accepted, dt_new = take_step(dt)
         hist.append((dt, float(accepted), dt_new))
         dt = dt_new
     return {"s": chns.s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
 
 
+def _h_interface_mesh(p):
+    import ngsolve as ngs
+    from netgen.geom2d import unit_square
+    p.rho2, p.eta2 = p.rho1, p.eta1    # Model H requires matched phases
+    return ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))
+
+
+def _agg_bubble_mesh(p):
+    import ngsolve as ngs
+    from netgen.geom2d import SplineGeometry
+    geo, L = SplineGeometry(), p.domain_L
+    geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
+    return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
+
+
+# eps_ch: the default 0.0008 overflows helpers.tanh (exp(2u)) to NaN on the unit square
+H_INTERFACE = dict(model="H", IC_TYPE="perturbed_interface", eps_ch=0.01)
+AGG_BUBBLE = dict(model="AGG", IC_TYPE="bubble")
+
+
 def case_chns_h_interface():
-    def mesh(p):
-        import ngsolve as ngs
-        from netgen.geom2d import unit_square
-        p.rho2, p.eta2 = p.rho1, p.eta1    # Model H requires matched phases
-        return ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))
-    # eps_ch: the default 0.0008 overflows helpers.tanh (exp(2u)) to NaN on the unit square
-    return _chns_run(mesh, model="H", IC_TYPE="perturbed_interface", eps_ch=0.01)
+    return _chns_run(_h_interface_mesh, **H_INTERFACE)
 
 
 def case_chns_agg_bubble():
-    def mesh(p):
-        import ngsolve as ngs
-        from netgen.geom2d import SplineGeometry
-        geo, L = SplineGeometry(), p.domain_L
-        geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
-        return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
-    return _chns_run(mesh, model="AGG", IC_TYPE="bubble")
+    return _chns_run(_agg_bubble_mesh, **AGG_BUBBLE)
+
+
+def case_pkgstep_chns_h_interface():
+    return _chns_run(_h_interface_mesh, package_stepper=True, **H_INTERFACE)
+
+
+def case_pkgstep_chns_agg_bubble():
+    return _chns_run(_agg_bubble_mesh, package_stepper=True, **AGG_BUBBLE)
 
 
 def case_pkg_ch_random():
     sys.path.insert(0, str(CH_ROOT))
     import ngsolve as ngs
     from netgen.geom2d import unit_square
-    from phasefield_dg import ic, newton
+    from phasefield_dg import ic
     from phasefield_dg.config import (Config, DiscretisationConfig, PhysicsConfig,
                                       TimeSteppingConfig)
     from phasefield_dg.models import get_model
+    from phasefield_dg.stepping import FixedStep
 
     tau = 1e-6
     cfg = Config(
@@ -108,10 +148,12 @@ def case_pkg_ch_random():
     s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
     ic.random_binary(s, mesh, seed=42)
     sold.vec.data = s.vec
-    a, b = model.forms(fes, ngs.Parameter(tau), sold)
+    dt = ngs.Parameter(tau)
+    a, b = model.forms(fes, dt, sold)
+    stepper = FixedStep(s, sold, a, b, dt, newton_options=model.newton_options(fes),
+                        taskmanager=False)
     for _ in range(5):
-        sold.vec.data = s.vec
-        newton.solve(s, sold, a, b, **model.newton_options(fes))
+        stepper.step(tau)
     return {"c": s.components[0].vec.FV().NumPy().copy(),
             "mu": s.components[1].vec.FV().NumPy().copy()}
 
