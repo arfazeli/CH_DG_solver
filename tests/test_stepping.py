@@ -84,3 +84,71 @@ def test_adaptive_newton_failure(problem):
     assert len(r.errors) == 2 and all(map(math.isnan, r.errors))
     assert r.dt_new == max(0.5 * TAU, stepper.dt_min)
     assert np.array_equal(s.vec.FV().NumPy(), before)
+
+
+class _Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, s):
+        self.calls.append(s.vec.FV().NumPy().copy())
+
+
+def test_limiter_none_is_default(problem):
+    mesh, s, sold, a, b, dt = problem
+    start = s.vec.FV().NumPy().copy()
+    FixedStep(s, sold, a, b, dt, newton_options=NEWTON).step(TAU)
+    ref = s.vec.FV().NumPy().copy()
+    s.vec.FV().NumPy()[:] = start
+    FixedStep(s, sold, a, b, dt, newton_options=NEWTON, limiter=None).step(TAU)
+    assert np.array_equal(s.vec.FV().NumPy(), ref)
+
+    s.vec.FV().NumPy()[:] = start
+    AdaptiveStepDoubling(s, sold, a, b, dt, mesh, newton_options=NEWTON, tolerances={0: 1e30},
+                         dt_min=1e-9, dt_max=1e-5, taskmanager=False).step(TAU)
+    ref = s.vec.FV().NumPy().copy()
+    s.vec.FV().NumPy()[:] = start
+    AdaptiveStepDoubling(s, sold, a, b, dt, mesh, newton_options=NEWTON, tolerances={0: 1e30},
+                         dt_min=1e-9, dt_max=1e-5, taskmanager=False, limiter=None).step(TAU)
+    assert np.array_equal(s.vec.FV().NumPy(), ref)
+
+
+def test_fixed_step_limiter_after_converged_solve(problem):
+    mesh, s, sold, a, b, dt = problem
+    start = s.vec.FV().NumPy().copy()
+    rec = _Recorder()
+    r = FixedStep(s, sold, a, b, dt, newton_options=NEWTON, limiter=rec).step(TAU)
+    assert r.accepted and len(rec.calls) == 1
+    assert np.array_equal(rec.calls[0], s.vec.FV().NumPy())
+    assert not np.array_equal(rec.calls[0], start)
+
+    rec = _Recorder()
+    r = FixedStep(s, sold, a, b, dt, newton_options={**NEWTON, "tol": 1e-30, "maxits": 1},
+                  limiter=rec).step(TAU)
+    assert not r.accepted and rec.calls == []
+
+
+def test_adaptive_limiter_after_each_converged_substep(problem):
+    mesh, s, sold, a, b, dt = problem
+    rec = _Recorder()
+    stepper = _adaptive(problem, {0: 1e30})
+    stepper.limiter = rec
+    r = stepper.step(TAU)
+    assert r.accepted and len(rec.calls) == 3
+    assert np.array_equal(rec.calls[-1], s.vec.FV().NumPy())  # applied before the comparison
+    assert np.array_equal(rec.calls[0], stepper._gf_full.vec.FV().NumPy())
+
+    rec = _Recorder()
+    stepper = _adaptive(problem, {0: 1.0}, tol=1e-30, maxits=1)
+    stepper.limiter = rec
+    assert not stepper.step(TAU).accepted and rec.calls == []
+
+
+def test_adaptive_limiter_changes_state(problem):
+    """The limiter's edits reach the copied full-step state and the final state."""
+    mesh, s, sold, a, b, dt = problem
+    stepper = _adaptive(problem, {0: 1e30})
+    stepper.limiter = lambda st: st.components[0].vec.FV().NumPy().__setitem__(slice(None), 0.25)
+    assert stepper.step(TAU).accepted
+    assert np.all(s.components[0].vec.FV().NumPy() == 0.25)
+    assert np.all(stepper._gf_full.components[0].vec.FV().NumPy() == 0.25)

@@ -29,6 +29,7 @@ PKG_CASES = {  # package case -> golden it must match
     "pkgstep_chns_agg_bubble": "chns_agg_bubble",
     "pkg_chns_h_interface": "chns_h_interface",
     "pkg_chns_agg_bubble": "pkg_chns_agg_bubble",
+    "pkg_chns_agg_bubble_limited": "pkg_chns_agg_bubble_limited",
 }
 
 
@@ -178,16 +179,29 @@ def _pkg_chns_run(cfg, mesh_fn, steps=3):
     dt = ngs.Parameter(ts.dt_init)
     a, b = model.forms(fes, dt, sold)
     ic.apply(model, s, sold, mesh, cfg)
+    limiter, lim_stats = None, []
+    if cfg.discretisation.limiter:
+        from phasefield_dg.limiter import BoundLimiter
+        lim = BoundLimiter(mesh, fes.components[model.c_index], (-1.0, 1.0),
+                           cfg.discretisation.order)
+
+        def limiter(s):
+            lim_stats.append(lim.apply(s.components[model.c_index]))
     stepper = AdaptiveStepDoubling(
         s, sold, a, b, dt, mesh, newton_options=model.newton_options(fes),
         tolerances=model.error_tolerances(), dt_min=ts.dt_min, dt_max=ts.dt_max,
-        reassemble_b=model.reassemble_b, taskmanager=True)
+        reassemble_b=model.reassemble_b, taskmanager=True, limiter=limiter)
     dt_val, hist = ts.dt_init, []
     for _ in range(steps):
         r = stepper.step(dt_val)
         hist.append((dt_val, float(r.accepted), r.dt_new))
         dt_val = r.dt_new
-    return {"s": s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
+    out = {"s": s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
+    if lim_stats:  # one row per limiter call (converged sub-step)
+        out["lim_counts"] = np.array([(x.n_limited, x.n_mean_clipped) for x in lim_stats], float)
+        out["lim_mass"] = np.array([x.mass_change for x in lim_stats])
+        out["lim_range"] = np.array([(x.min_before, x.max_before) for x in lim_stats])
+    return out
 
 
 def case_pkg_chns_h_interface():
@@ -203,7 +217,7 @@ def case_pkg_chns_h_interface():
     return _pkg_chns_run(cfg, lambda c: ngs.Mesh(unit_square.GenerateMesh(maxh=0.1)))
 
 
-def case_pkg_chns_agg_bubble():
+def case_pkg_chns_agg_bubble(limiter=False):
     sys.path.insert(0, str(CH_ROOT))
     import ngsolve as ngs
     from netgen.geom2d import SplineGeometry
@@ -217,7 +231,12 @@ def case_pkg_chns_agg_bubble():
     cfg = Config()
     cfg.physics.model = "AGG"
     cfg.initial_condition.type = "bubble"
+    cfg.discretisation.limiter = limiter
     return _pkg_chns_run(cfg, mesh_fn)
+
+
+def case_pkg_chns_agg_bubble_limited():
+    return case_pkg_chns_agg_bubble(limiter=True)
 
 
 # ── driver ───────────────────────────────────────────────────────────────────

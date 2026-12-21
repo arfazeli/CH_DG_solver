@@ -33,11 +33,12 @@ class FixedStep:
     """Implicit Euler with a fixed step (the CH loop)."""
 
     def __init__(self, s, sold, a, b, dt, *, newton_options,
-                 reassemble_b=False, taskmanager=False):
+                 reassemble_b=False, taskmanager=False, limiter=None):
         self.s, self.sold, self.a, self.b, self.dt = s, sold, a, b, dt
         self.newton_options = newton_options
         self.reassemble_b = reassemble_b
         self.taskmanager = taskmanager
+        self.limiter = limiter
 
     def step(self, tau):
         self.dt.Set(tau)
@@ -47,6 +48,8 @@ class FixedStep:
                 self.b.Assemble()
             res = newton.solve(self.s, self.sold, self.a, self.b,
                                **self.newton_options)
+        if res.converged and self.limiter is not None:
+            self.limiter(self.s)
         return StepResult(res.converged, tau, (), res.its, [res])
 
 
@@ -54,7 +57,7 @@ class AdaptiveStepDoubling:
     """One full step vs two half steps; port of legacy CHNS Solver.adaptive_step."""
 
     def __init__(self, s, sold, a, b, dt, mesh, *, newton_options, tolerances,
-                 dt_min, dt_max, reassemble_b=False, taskmanager=True):
+                 dt_min, dt_max, reassemble_b=False, taskmanager=True, limiter=None):
         self.s, self.sold, self.a, self.b, self.dt = s, sold, a, b, dt
         self.mesh = mesh
         self.newton_options = newton_options
@@ -62,6 +65,7 @@ class AdaptiveStepDoubling:
         self.dt_min, self.dt_max = dt_min, dt_max
         self.reassemble_b = reassemble_b
         self.taskmanager = taskmanager
+        self.limiter = limiter
 
         self._s_save = s.vec.CreateVector()
         self._s_mid = s.vec.CreateVector()
@@ -78,6 +82,8 @@ class AdaptiveStepDoubling:
                                **self.newton_options)
         log.debug("[%s] Newton %d its  %s", label, res.its,
                   "OK" if res.converged else "FAIL")
+        if res.converged and self.limiter is not None:
+            self.limiter(self.s)
         return res
 
     def step(self, dt_val):

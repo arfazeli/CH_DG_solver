@@ -35,6 +35,7 @@ class DiscretisationConfig:
     maxh: float = 0.05 / 25  # legacy CHNS: domain_L / 25
     domain_L: float = 0.05
     amr: bool = False
+    limiter: bool = False
 
 
 @dataclass
