@@ -29,6 +29,15 @@ def _threads(enabled):
     return ngs.TaskManager() if enabled else contextlib.nullcontext()
 
 
+def _limit(s, sold, limiter):
+    if limiter is not None:
+        try:
+            limiter(s)
+        except Exception:
+            s.vec.data = sold.vec
+            raise
+
+
 class FixedStep:
     """Implicit Euler with a fixed step (the CH loop)."""
 
@@ -48,8 +57,10 @@ class FixedStep:
                 self.b.Assemble()
             res = newton.solve(self.s, self.sold, self.a, self.b,
                                **self.newton_options)
-        if res.converged and self.limiter is not None:
-            self.limiter(self.s)
+        if res.converged:
+            _limit(self.s, self.sold, self.limiter)
+        else:
+            self.s.vec.data = self.sold.vec
         return StepResult(res.converged, tau, (), res.its, [res])
 
 
@@ -82,8 +93,6 @@ class AdaptiveStepDoubling:
                                **self.newton_options)
         log.debug("[%s] Newton %d its  %s", label, res.its,
                   "OK" if res.converged else "FAIL")
-        if res.converged and self.limiter is not None:
-            self.limiter(self.s)
         return res
 
     def step(self, dt_val):
@@ -94,6 +103,7 @@ class AdaptiveStepDoubling:
 
         def fail(label):
             self.s.vec.data = self._s_save
+            self.sold.vec.data = self._s_save
             dt_new = max(dt * 0.5, self.dt_min)
             log.info("REJECTED (Newton fail, %s)  dt_new=%.2e", label, dt_new)
             return StepResult(False, dt_new, nan, sum(r.its for r in results), results)
@@ -113,7 +123,8 @@ class AdaptiveStepDoubling:
         if not results[-1].converged:
             return fail("half-step 2")
 
-        # outside any TaskManager, as in the legacy code
+        self.sold.vec.data = self._s_save
+        # Compare the unmodified Newton solutions so limiting cannot bias dt.
         errors = []
         for full, half in zip(self._gf_full.components, self.s.components):
             diff = full - half
@@ -135,5 +146,6 @@ class AdaptiveStepDoubling:
             self.s.vec.data = self._s_save
             log.info("REJECTED  %s  dt_new=%.2e", errs_msg, dt_new)
             return StepResult(False, dt_new, errors, its, results)
+        _limit(self.s, self.sold, self.limiter)
         log.info("ACCEPTED  %s  dt_new=%.2e", errs_msg, dt_new)
         return StepResult(True, dt_new, errors, its, results)

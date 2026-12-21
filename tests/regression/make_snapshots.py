@@ -197,7 +197,7 @@ def _pkg_chns_run(cfg, mesh_fn, steps=3):
         hist.append((dt_val, float(r.accepted), r.dt_new))
         dt_val = r.dt_new
     out = {"s": s.vec.FV().NumPy().copy(), "dt_hist": np.array(hist)}
-    if lim_stats:  # one row per limiter call (converged sub-step)
+    if lim_stats:  # one row per accepted step
         out["lim_counts"] = np.array([(x.n_limited, x.n_mean_clipped) for x in lim_stats], float)
         out["lim_mass"] = np.array([x.mass_change for x in lim_stats])
         out["lim_range"] = np.array([(x.min_before, x.max_before) for x in lim_stats])

@@ -57,8 +57,11 @@ def test_adaptive_rejects_on_tight_tolerance(problem):
     s = problem[1]
     before = s.vec.FV().NumPy().copy()
     stepper = _adaptive(problem, {0: 1e-30})
+    rec = stepper.limiter = _Recorder()
     r = stepper.step(TAU)
     assert not r.accepted
+    assert rec.calls == []
+    assert np.array_equal(problem[2].vec.FV().NumPy(), before)
     assert r.dt_new >= stepper.dt_min
     assert len(r.errors) == 2 and not any(map(math.isnan, r.errors))
     assert np.array_equal(s.vec.FV().NumPy(), before)
@@ -121,21 +124,23 @@ def test_fixed_step_limiter_after_converged_solve(problem):
     assert np.array_equal(rec.calls[0], s.vec.FV().NumPy())
     assert not np.array_equal(rec.calls[0], start)
 
+    before = s.vec.FV().NumPy().copy()
     rec = _Recorder()
     r = FixedStep(s, sold, a, b, dt, newton_options={**NEWTON, "tol": 1e-30, "maxits": 1},
                   limiter=rec).step(TAU)
     assert not r.accepted and rec.calls == []
+    assert np.array_equal(s.vec.FV().NumPy(), before)
 
 
-def test_adaptive_limiter_after_each_converged_substep(problem):
+def test_adaptive_limiter_only_after_acceptance(problem):
     mesh, s, sold, a, b, dt = problem
     rec = _Recorder()
     stepper = _adaptive(problem, {0: 1e30})
     stepper.limiter = rec
     r = stepper.step(TAU)
-    assert r.accepted and len(rec.calls) == 3
-    assert np.array_equal(rec.calls[-1], s.vec.FV().NumPy())  # applied before the comparison
-    assert np.array_equal(rec.calls[0], stepper._gf_full.vec.FV().NumPy())
+    assert r.accepted and len(rec.calls) == 1
+    assert np.array_equal(rec.calls[-1], s.vec.FV().NumPy())
+    assert not np.array_equal(rec.calls[0], stepper._gf_full.vec.FV().NumPy())
 
     rec = _Recorder()
     stepper = _adaptive(problem, {0: 1.0}, tol=1e-30, maxits=1)
@@ -144,10 +149,32 @@ def test_adaptive_limiter_after_each_converged_substep(problem):
 
 
 def test_adaptive_limiter_changes_state(problem):
-    """The limiter's edits reach the copied full-step state and the final state."""
+    """The limiter affects only the accepted solution, leaving the estimator alone."""
     mesh, s, sold, a, b, dt = problem
     stepper = _adaptive(problem, {0: 1e30})
+    start = s.vec.FV().NumPy().copy()
+    ref = stepper.step(TAU)
+    s.vec.FV().NumPy()[:] = start
     stepper.limiter = lambda st: st.components[0].vec.FV().NumPy().__setitem__(slice(None), 0.25)
-    assert stepper.step(TAU).accepted
+    result = stepper.step(TAU)
+    assert result.accepted and result.errors == ref.errors and result.dt_new == ref.dt_new
     assert np.all(s.components[0].vec.FV().NumPy() == 0.25)
-    assert np.all(stepper._gf_full.components[0].vec.FV().NumPy() == 0.25)
+    assert not np.all(stepper._gf_full.components[0].vec.FV().NumPy() == 0.25)
+
+
+@pytest.mark.parametrize("adaptive", [True, False])
+def test_limiter_failure_rolls_back(problem, adaptive):
+    mesh, s, sold, a, b, dt = problem
+    start = s.vec.FV().NumPy().copy()
+
+    def impossible(state):
+        state.vec[:] = 0
+        raise ValueError("impossible mass")
+
+    stepper = (_adaptive(problem, {0: 1e30}) if adaptive else
+               FixedStep(s, sold, a, b, dt, newton_options=NEWTON))
+    stepper.limiter = impossible
+    with pytest.raises(ValueError, match="impossible mass"):
+        stepper.step(TAU)
+    for state in (s, sold):
+        np.testing.assert_array_equal(state.vec.FV().NumPy(), start)

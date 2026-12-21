@@ -34,7 +34,12 @@ class LimiterStats:
 
 
 class BoundLimiter:
-    """Keep c in ``bounds`` at every check point; cell averages are kept unless out of bounds."""
+    """Scale about the cell means at the sampled points on affine cells.
+
+    When a mean is infeasible, clip and return the mass deficit or surplus
+    in proportion to each cell's remaining capacity (volume times headroom).
+    This is globally conservative, but can move mass between distant cells.
+    """
 
     def __init__(self, mesh, fes_c, bounds=(-1.0, 1.0), order=None):
         self.mesh = mesh
@@ -59,21 +64,32 @@ class BoundLimiter:
         dofs = vec[self._dofs]                      # (ne, ndof_per_el) copy
         m, M = vals.min(axis=1), vals.max(axis=1)
         stats = LimiterStats(0, 0, 0.0, float(m.min()), float(M.max()))
+        if not np.isfinite(vals).all():
+            raise ValueError("cannot limit non-finite phase field")
         bad = (m < self.lo) | (M > self.hi)
         if not bad.any():
             return stats                            # bit-identical: nothing written
 
         mean_old = dofs[:, 0]
         mean = np.clip(mean_old, self.lo, self.hi)
+        clipped = mean != mean_old
+        if clipped.any():
+            deficit = self._area @ (mean_old - mean)
+            if deficit != 0:
+                room = (self.hi if deficit > 0 else self.lo) - mean
+                capacity = self._area @ room
+                if abs(deficit) > abs(capacity):
+                    raise ValueError("global phase mass outside feasible bounds")
+                mean += (deficit / capacity) * room
+                np.clip(mean, self.lo, self.hi, out=mean)
         shift = mean - mean_old
-        m, M = m + shift, M + shift                 # extrema after the mean clip
+        m, M = m + shift, M + shift                 # extrema after redistribution
         theta = np.ones(self.mesh.ne)
         low, high = m < self.lo, M > self.hi        # mean is in bounds, so no 0/0
         theta[low] = (mean[low] - self.lo) / (mean[low] - m[low])
         theta[high] = np.minimum(theta[high], (self.hi - mean[high]) / (M[high] - mean[high]))
 
-        clipped = shift != 0
-        idx = bad | clipped
+        idx = bad | (shift != 0)
         dofs[:, 0] = mean
         dofs[:, 1:] *= theta[:, None]
         vec[self._dofs[idx]] = dofs[idx]
