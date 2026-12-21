@@ -2,7 +2,7 @@
 
 import ngsolve as ngs
 
-from phasefield_dg.dg import gradavg, ip_penalty, jump
+from phasefield_dg.dg import fixed_l2, gradavg, ip_penalty, jump
 
 
 class CHModel:
@@ -16,7 +16,7 @@ class CHModel:
         self.cfg = cfg
 
     def spaces(self, mesh):
-        V = ngs.L2(mesh, order=self.cfg.discretisation.order, dgjumps=True)
+        V = fixed_l2(mesh, order=self.cfg.discretisation.order, dgjumps=True)
         return ngs.FESpace([V, V])
 
     def forms(self, fes, dt, sold):

@@ -34,7 +34,10 @@ class DiscretisationConfig:
     eps_p: float = 1e-8
     maxh: float = 0.05 / 25  # legacy CHNS: domain_L / 25
     domain_L: float = 0.05
+    domain_width: float = 0.05
+    domain_height: float = 0.1
     amr: bool = False
+    limiter: bool = False
 
 
 @dataclass
@@ -54,6 +57,7 @@ class TimeSteppingConfig:
     local_tol_p: float = 1e-4
     local_tol_mu: float = 1e-4
     restart: bool = False
+    adaptive: bool | None = None  # None selects fixed CH or adaptive H/AGG
 
 
 @dataclass
@@ -74,6 +78,8 @@ class InitialConditionConfig:
 @dataclass
 class OutputConfig:
     vtkoutput: bool = True
+    out_dir: str = "solution"
+    vtk_every: int = 0
 
 
 @dataclass
@@ -98,6 +104,8 @@ _ALIASES = {"lamdba": "lambda_ch", "M": "M_mob"}
 
 
 def _canonical(key):
+    if not isinstance(key, str):
+        raise ValueError(f"invalid config key {key!r}")
     if key in _ALIASES:
         new = _ALIASES[key]
     elif key.startswith("IC_"):  # CHNS: IC_TYPE, IC_SPINODAL_MEAN, IC_n1, ...
@@ -109,6 +117,10 @@ def _canonical(key):
 
 
 def _coerce(key, value, typ):
+    if typ == (bool | None):
+        if value is None:
+            return None
+        typ = bool
     if typ == tuple[float, ...]:
         if isinstance(value, list) and all(
                 isinstance(x, (int, float)) and not isinstance(x, bool) for x in value):
@@ -132,7 +144,8 @@ def _flatten(data):
             yield key, value
 
 
-def load_yaml(path) -> Config:
+def load_yaml(path, overrides=()) -> Config:
+    """Load YAML, then apply flat or section.key YAML assignments in order."""
     with open(path) as f:
         data = yaml.safe_load(f) or {}
     if not isinstance(data, dict):
@@ -146,6 +159,22 @@ def load_yaml(path) -> Config:
         if key in sections[sec]:
             raise ValueError(f"config key {key!r} given more than once")
         sections[sec][key] = _coerce(raw_key, value, typ)
+    for assignment in overrides:
+        raw, sep, value = assignment.partition("=")
+        if not sep:
+            raise ValueError(f"expected key=value, got {assignment!r}")
+        section, _, name = raw.rpartition(".")
+        key = _canonical(name)
+        if key not in _FIELDS or (section and section != _FIELDS[key][0]):
+            raise ValueError(f"unknown config key {raw!r}")
+        sec, typ = _FIELDS[key]
+        sections[sec][key] = _coerce(raw, yaml.safe_load(value), typ)
+    ts = sections["time_stepping"]
+    if "tend" in ts and "t_final" not in ts:
+        ts["t_final"] = ts["tend"]
+        log.info("Using legacy tend for t_final")
+    elif "t_final" in ts:
+        log.info("Using t_final")
     if sections["physics"].get("model", "AGG") not in ("CH", "H", "AGG"):
         raise ValueError(f"physics.model must be 'CH', 'H' or 'AGG', got {sections['physics']['model']!r}")
     return Config(**{name: cls(**sections[name]) for name, cls in _SECTIONS.items()})

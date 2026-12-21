@@ -1,16 +1,17 @@
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import unit_square
 
 from phasefield_dg import ic
 from phasefield_dg.config import Config, PhysicsConfig
 from phasefield_dg.models import ModelAGG, ModelH, get_model
 
+from conftest import square_mesh
 
-@pytest.fixture(scope="module")
+
+@pytest.fixture
 def mesh():
-    return ngs.Mesh(unit_square.GenerateMesh(maxh=0.25))
+    return square_mesh(0.25)
 
 
 def _cfg(model, matched=True):
@@ -69,15 +70,17 @@ def test_h_and_agg_agree_for_matched_phases(mesh):
     np.testing.assert_allclose(out[1], out[0], rtol=1e-12, atol=1e-12 * np.abs(out[0]).max())
 
 
-@pytest.mark.parametrize("ic_fn", [ic.spinodal, ic.block, ic.perturbed_interface, ic.bubble])
-def test_ic(ic_fn):
-    mesh = ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))  # coarser meshes overshoot near tanh tails
+@pytest.mark.parametrize("name", ["spinodal", "block", "perturbed_interface", "bubble"])
+def test_ic(name):
+    mesh = square_mesh(0.1)  # coarser meshes overshoot near tanh tails
     cfg = _cfg("H")
     cfg.initial_condition.bubble_x = cfg.initial_condition.bubble_y = 0.5
     cfg.initial_condition.bubble_r = 0.2
-    fes = ModelH(cfg).spaces(mesh)
+    cfg.initial_condition.type = name
+    model = ModelH(cfg)
+    fes = model.spaces(mesh)
     s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
-    ic_fn(s, sold, mesh, cfg)
+    ic.apply(model, s, sold, mesh, cfg)
     c = s.components[2]
     # points away from the diffuse interfaces (projection may overshoot near them)
     points = [(0.05, 0.05), (0.95, 0.95), (0.05, 0.95), (0.95, 0.05)]
@@ -90,7 +93,6 @@ def test_ic(ic_fn):
         "perturbed_interface": (-1, 1, 1, -1),   # c = +1 above y = 0.5
         "bubble": (1, 1, 1, 1),                  # corners lie outside the bubble
     }
-    name = ic_fn.__name__
     if name in expected:
         np.testing.assert_allclose(values, expected[name], atol=1e-3)
     else:  # spinodal: cell averages within mean +- noise, and not all equal
@@ -130,3 +132,24 @@ def test_agg_transport_does_no_work_for_continuous_velocity(mesh):
     residual = state.vec.CreateVector()
     a.Apply(state.vec, residual)
     assert ngs.InnerProduct(velocity.vec, residual) == pytest.approx(0, abs=1e-12)
+
+
+def test_repeated_spaces_preserve_mesh_and_cell_order():
+    model = ModelAGG(_cfg("AGG", matched=False))
+    for _ in range(100):
+        mesh = square_mesh(0.005, 0.05, 0.1)
+        elements = mesh.ngmesh.Elements2D().NumPy()
+        before = {key: elements[key].copy() for key in elements.dtype.names}
+        points = [v.point for v in mesh.vertices]
+        boundaries = mesh.GetBoundaries()
+        fes = model.spaces(mesh)
+        if ngs.__version__ == "6.2.2404-51-gaa4ae2b4e":
+            assert mesh.levels == 2  # no cells split, bypass first-level prolongation
+        after = mesh.ngmesh.Elements2D().NumPy()
+        for key, values in before.items():
+            np.testing.assert_array_equal(after[key], values)
+        assert points == [v.point for v in mesh.vertices]
+        assert boundaries == mesh.GetBoundaries()
+        for space, n in zip(fes.components[1:], (3, 6, 6)):
+            assert space.ndof == n * mesh.ne
+            assert space.GetDofNrs(ngs.ElementId(ngs.VOL, 1)) == tuple(range(n, 2 * n))

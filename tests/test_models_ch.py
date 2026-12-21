@@ -1,16 +1,17 @@
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import unit_square
 
 from phasefield_dg import ic
 from phasefield_dg.config import Config, PhysicsConfig, load_yaml
 from phasefield_dg.models import CHModel, get_model
 
+from conftest import square_mesh
 
-@pytest.fixture(scope="module")
+
+@pytest.fixture
 def mesh():
-    return ngs.Mesh(unit_square.GenerateMesh(maxh=0.25))
+    return square_mesh(0.25)
 
 
 def _cfg(model="CH"):

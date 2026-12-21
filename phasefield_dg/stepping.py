@@ -29,15 +29,25 @@ def _threads(enabled):
     return ngs.TaskManager() if enabled else contextlib.nullcontext()
 
 
+def _limit(s, sold, limiter):
+    if limiter is not None:
+        try:
+            limiter(s)
+        except Exception:
+            s.vec.data = sold.vec
+            raise
+
+
 class FixedStep:
     """Implicit Euler with a fixed step (the CH loop)."""
 
     def __init__(self, s, sold, a, b, dt, *, newton_options,
-                 reassemble_b=False, taskmanager=False):
+                 reassemble_b=False, taskmanager=False, limiter=None):
         self.s, self.sold, self.a, self.b, self.dt = s, sold, a, b, dt
         self.newton_options = newton_options
         self.reassemble_b = reassemble_b
         self.taskmanager = taskmanager
+        self.limiter = limiter
 
     def step(self, tau):
         self.dt.Set(tau)
@@ -47,6 +57,10 @@ class FixedStep:
                 self.b.Assemble()
             res = newton.solve(self.s, self.sold, self.a, self.b,
                                **self.newton_options)
+        if res.converged:
+            _limit(self.s, self.sold, self.limiter)
+        else:
+            self.s.vec.data = self.sold.vec
         return StepResult(res.converged, tau, (), res.its, [res])
 
 
@@ -54,7 +68,7 @@ class AdaptiveStepDoubling:
     """One full step vs two half steps; port of legacy CHNS Solver.adaptive_step."""
 
     def __init__(self, s, sold, a, b, dt, mesh, *, newton_options, tolerances,
-                 dt_min, dt_max, reassemble_b=False, taskmanager=True):
+                 dt_min, dt_max, reassemble_b=False, taskmanager=True, limiter=None):
         self.s, self.sold, self.a, self.b, self.dt = s, sold, a, b, dt
         self.mesh = mesh
         self.newton_options = newton_options
@@ -62,6 +76,7 @@ class AdaptiveStepDoubling:
         self.dt_min, self.dt_max = dt_min, dt_max
         self.reassemble_b = reassemble_b
         self.taskmanager = taskmanager
+        self.limiter = limiter
 
         self._s_save = s.vec.CreateVector()
         self._s_mid = s.vec.CreateVector()
@@ -88,6 +103,7 @@ class AdaptiveStepDoubling:
 
         def fail(label):
             self.s.vec.data = self._s_save
+            self.sold.vec.data = self._s_save
             dt_new = max(dt * 0.5, self.dt_min)
             log.info("REJECTED (Newton fail, %s)  dt_new=%.2e", label, dt_new)
             return StepResult(False, dt_new, nan, sum(r.its for r in results), results)
@@ -107,7 +123,8 @@ class AdaptiveStepDoubling:
         if not results[-1].converged:
             return fail("half-step 2")
 
-        # outside any TaskManager, as in the legacy code
+        self.sold.vec.data = self._s_save
+        # Compare the unmodified Newton solutions so limiting cannot bias dt.
         errors = []
         for full, half in zip(self._gf_full.components, self.s.components):
             diff = full - half
@@ -129,5 +146,6 @@ class AdaptiveStepDoubling:
             self.s.vec.data = self._s_save
             log.info("REJECTED  %s  dt_new=%.2e", errs_msg, dt_new)
             return StepResult(False, dt_new, errors, its, results)
+        _limit(self.s, self.sold, self.limiter)
         log.info("ACCEPTED  %s  dt_new=%.2e", errs_msg, dt_new)
         return StepResult(True, dt_new, errors, its, results)

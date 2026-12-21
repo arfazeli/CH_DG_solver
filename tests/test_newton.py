@@ -1,21 +1,18 @@
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import SplineGeometry
 
 from phasefield_dg import newton
-from phasefield_dg.dg import gradavg, ip_penalty, jump
+from phasefield_dg.dg import fixed_l2, gradavg, ip_penalty, jump
+
+from conftest import square_mesh
 
 dt = 0.1
 
 
-# Build ngsolve objects per test from a fresh geometry, not at import from the
-# shared global unit_square: that segfaulted the full suite at random in netgen.
 @pytest.fixture
 def mesh():
-    geo = SplineGeometry()
-    geo.AddRectangle((0, 0), (1, 1), bcs=["bottom", "right", "top", "left"])
-    return ngs.Mesh(geo.GenerateMesh(maxh=0.25))
+    return square_mesh(0.25)
 
 
 def _ip(u, v):
@@ -43,7 +40,7 @@ def _setup(fes, a_terms, sold_cf, mass):
 
 def _scalar(mesh):
     f = 1 + ngs.x
-    fes = ngs.L2(mesh, order=1, dgjumps=True)
+    fes = fixed_l2(mesh, order=1, dgjumps=True)
     u, v = fes.TnT()
     terms = dt * ((ngs.grad(u) * ngs.grad(v) + (u**3 + u - f) * v) * ngs.dx
                   + _ip(u, v))
@@ -52,7 +49,7 @@ def _scalar(mesh):
 
 def _product(mesh):
     f = 1 + ngs.x
-    V = ngs.L2(mesh, order=1, dgjumps=True)
+    V = fixed_l2(mesh, order=1, dgjumps=True)
     fes = V * V
     (u, c), (v, q) = fes.TnT()
     terms = dt * ((ngs.grad(u) * ngs.grad(v) + (u**3 + u - c - f) * v

@@ -2,7 +2,7 @@
 
 import ngsolve as ngs
 
-from phasefield_dg.dg import Jump, gradavg
+from phasefield_dg.dg import Jump, gradavg, prepare_fixed_mesh
 
 
 class CHNSBase:
@@ -15,10 +15,11 @@ class CHNSBase:
 
     def spaces(self, mesh):
         k = self.cfg.discretisation.order
+        prepare_fixed_mesh(mesh)
         Vu = ngs.HDiv(mesh, order=k,     dgjumps=True, dirichlet="left|right|bottom|top")
-        Vp = ngs.L2  (mesh, order=k - 1, dgjumps=True)
-        Vc = ngs.L2  (mesh, order=k,     dgjumps=True)
-        Vm = ngs.L2  (mesh, order=k,     dgjumps=True)
+        Vp = ngs.L2(mesh, order=k - 1, dgjumps=True)
+        Vc = ngs.L2(mesh, order=k,     dgjumps=True)
+        Vm = ngs.L2(mesh, order=k,     dgjumps=True)
         return ngs.FESpace([Vu, Vp, Vc, Vm])
 
     def newton_options(self, fes):
