@@ -1,0 +1,7 @@
+# Rising bubble with the legacy AGG density and viscosity contrast.
+# The tank is twice as tall as it is wide.
+model: AGG
+type: bubble
+domain_width: 0.05
+domain_height: 0.1
+maxh: 0.002

@@ -1,0 +1,14 @@
+# Advect a random binary phase field on the unit square.
+# Use the legacy CH fixed step and double-well parameters.
+model: CH
+type: random
+order: 2
+domain_width: 1
+domain_height: 1
+maxh: 0.04
+tau: 1e-6
+M_mob: 1
+lambda_ch: 1e-2
+penalty_param: 4
+newton_tol: 20
+velocity: [2, 2]

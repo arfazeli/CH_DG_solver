@@ -15,7 +15,7 @@ dependencies = [
 
 [tool.setuptools]
 # flat repo root holds the legacy solver modules; package only phasefield_dg
-packages = ["phasefield_dg"]
+packages = ["phasefield_dg", "phasefield_dg.models"]
 
 [tool.setuptools.dynamic]
 version = { attr = "phasefield_dg.__version__" }

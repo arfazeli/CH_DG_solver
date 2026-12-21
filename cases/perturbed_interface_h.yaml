@@ -1,0 +1,13 @@
+# Relax a perturbed horizontal interface on the unit square.
+# Model H requires equal densities and viscosities in the two phases.
+model: H
+type: perturbed_interface
+rho1: 1
+rho2: 1
+eta1: 1e-5
+eta2: 1e-5
+eps_ch: 0.01
+domain_width: 1
+domain_height: 1
+maxh: 0.1
+t_final: 0.1

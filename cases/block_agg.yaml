@@ -1,0 +1,9 @@
+# Evolve a smooth block in the lower-left quadrant with AGG.
+# Limit the phase field after each accepted step.
+model: AGG
+type: block
+domain_width: 1
+domain_height: 1
+eps_ch: 0.02
+maxh: 0.05
+limiter: true
