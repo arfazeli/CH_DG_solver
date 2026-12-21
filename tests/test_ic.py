@@ -36,6 +36,21 @@ def _setup(model_name, ic_name, mesh):
     return cfg, model, ngs.GridFunction(fes), ngs.GridFunction(fes)
 
 
+@pytest.mark.parametrize("name", ["bubble", "perturbed_interface"])
+def test_ch_thin_interface_is_finite(mesh, name):
+    cfg = Config(physics=PhysicsConfig(model="CH"))
+    cfg.initial_condition.type = name
+    model = get_model(cfg)
+    fes = model.spaces(mesh)
+    s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    ic.apply(model, s, sold, mesh, cfg)
+    assert np.isfinite(s.vec.FV().NumPy()).all()
+    np.testing.assert_array_equal(sold.vec.FV().NumPy(), s.vec.FV().NumPy())
+    assert s.components[0](mesh(0.9, 0.9)) == pytest.approx(1.0)
+    if name == "perturbed_interface":
+        assert s.components[0](mesh(0.9, 0.1)) == pytest.approx(0.0)
+
+
 def test_registry_keys():
     assert set(ic.REGISTRY) == set(NAMES)
 

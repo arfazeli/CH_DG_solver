@@ -137,6 +137,15 @@ def block(model, s, sold, mesh, cfg):
     log.debug("IC set: block (lower-left quadrant)  (%d elements)", mesh.ne)
 
 
+def _profile(model, u):
+    if _is_chns(model):
+        return tanh(u)  # retain the original CHNS evaluation order
+    # Both branches of IfPos can be evaluated, so bound the exponent itself.
+    e = ngs.exp(-2 * ngs.IfPos(u, u, -u))
+    magnitude = (1 - e) / (1 + e)
+    return ngs.IfPos(u, magnitude, -magnitude)
+
+
 def perturbed_interface(model, s, sold, mesh, cfg):
     """Flat interface at y = 0.5 perturbed by two sinusoidal modes."""
     ic = cfg.initial_condition
@@ -146,7 +155,7 @@ def perturbed_interface(model, s, sold, mesh, cfg):
     A2, n2 = ic.a2, ic.n2
 
     d     = ngs.y - 0.5 - A1 * ngs.sin(n1 * ngs.pi * ngs.x) - A2 * ngs.cos(n2 * ngs.pi * ngs.x)
-    phi   = tanh(d / (msqrt(2) * eps))
+    phi   = _profile(model, d / (msqrt(2) * eps))
     mu_ic = (sig / eps) * (phi**3 - phi) if _is_chns(model) else None
 
     _set_cf_fields(model, s, sold, phi, mu_ic)
@@ -164,7 +173,7 @@ def bubble(model, s, sold, mesh, cfg):
 
     r     = ngs.sqrt((ngs.x - x0)**2 + (ngs.y - y0)**2)
     d     = r - R
-    phi   = tanh(d / (msqrt(2) * eps))
+    phi   = _profile(model, d / (msqrt(2) * eps))
     mu_ic = (sig / eps) * (phi**3 - phi) if _is_chns(model) else None
 
     _set_cf_fields(model, s, sold, phi, mu_ic)
