@@ -1,9 +1,11 @@
 """Run one fixed-mesh case and checkpoint accepted solutions."""
 import csv
 import os
+import shutil
 from dataclasses import asdict, dataclass
 from math import isfinite, ulp
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 import ngsolve as ngs
 import yaml
@@ -30,19 +32,44 @@ def _resume(directory, cfg, adaptive):
     if (saved.physics != cfg.physics or saved.discretisation.order != cfg.discretisation.order
             or saved.time_stepping.adaptive != adaptive):
         raise ValueError("restart requires the saved physics, order and stepping mode")
-    path, _ = io.find_last_state(directory / "sol")
+    path, checkpoint = io.find_last_state(directory / "sol")
     for key in ("limiter", "penalty_param", "eps_p"):
         if getattr(saved.discretisation, key) != getattr(cfg.discretisation, key):
             raise ValueError(f"restart requires the saved discretisation.{key}")
-    # The log also records the next step size after rejected attempts.
+    # The log is flushed on each attempt, checkpoints only every save_every
+    # accepted steps. Keep retries at the checkpoint time, not later states.
     count, t, dt = 0, 0.0, None
-    with (directory / "log.csv").open() as stream:
-        for row in csv.DictReader(stream):
-            count += int(row["accepted"])
-            t, dt = float(row["t"]), float(row["dt_new"])
+    with (directory / "log.csv").open("rb") as stream:
+        header = next(csv.reader([stream.readline().decode()]))
+        end = stream.tell()
+        while line := stream.readline():
+            if not line.endswith(b"\n"):
+                break  # interrupted write
+            fields = next(csv.reader([line.decode()]))
+            row = dict(zip(header, fields, strict=True))
+            attempt_t = float(row["t"])
+            if attempt_t > checkpoint:
+                break
+            accepted = int(row["accepted"])
+            valid_time = attempt_t > t if accepted else attempt_t == t
+            if accepted not in (0, 1) or not valid_time:
+                raise ValueError("inconsistent time or acceptance flag in restart log")
+            count += accepted
+            t, dt = attempt_t, float(row["dt_new"])
+            end = stream.tell()
+        trim = end if end < os.fstat(stream.fileno()).st_size else None
     if path != io.state_path(directory / "sol", t):
-        raise ValueError("last state does not match the end of the log")
-    return path, count, t, dt
+        raise ValueError("last state does not match the restart log")
+    return path, count, t, dt, trim
+
+
+def _restore_log(path, end):
+    # Back up the original before discarding work not represented by the state.
+    with path.open("rb") as source, NamedTemporaryFile(
+            dir=path.parent, prefix="log.csv.", suffix=".bak", delete=False) as backup:
+        shutil.copyfileobj(source, backup)
+    with path.open("r+b") as stream:
+        stream.truncate(end)
 
 
 def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
@@ -67,7 +94,7 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
 
     state, count, t, dt = None, 0, 0.0, None
     if ts.restart:
-        state, count, t, dt = _resume(directory, cfg, adaptive)
+        state, count, t, dt, trim = _resume(directory, cfg, adaptive)
         mesh = io.load_mesh(directory)
     else:
         if directory.exists() and any(directory.iterdir()):
@@ -122,6 +149,8 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
             yaml.safe_dump(resolved, stream, sort_keys=False)
         _save_mesh(mesh, directory)
 
+    if ts.restart and trim is not None:
+        _restore_log(directory / "log.csv", trim)
     start = t
     steps = rejects = failures = 0
     saved_t = t if state else None
@@ -186,4 +215,8 @@ def _save(s, directory, t):
     path = Path(io.state_path(directory / "sol", t))
     if path.exists():
         raise FileExistsError(f"state already exists: {path}")
-    io.save_state(s, directory / "sol", t)
+    # A failed or interrupted Save must not leave a discoverable checkpoint.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as staging:
+        complete = io.save_state(s, staging, t)
+        os.link(complete, path)  # atomic publication without overwriting a state

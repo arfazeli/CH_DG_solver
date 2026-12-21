@@ -121,6 +121,42 @@ def test_restart_preserves_discretisation(tmp_path):
     assert len(_rows(tmp_path)) == 1
 
 
+def test_incomplete_checkpoint_is_not_published(tmp_path):
+    from phasefield_dg.runner import _save
+
+    class InterruptedSave:
+        def Save(self, path):
+            Path(path).write_bytes(b"partial")
+            raise OSError("interrupted")
+
+    with pytest.raises(OSError, match="interrupted"):
+        _save(InterruptedSave(), tmp_path, 0.1)
+    assert not list((tmp_path / "sol").glob("*.sol"))
+
+
+@pytest.mark.parametrize("tail", [b"", b"0.0000,"])
+def test_interrupted_adaptive_restart(tmp_path, tail):
+    args = ("run", AGG, "--max-steps", 4, "--set", "maxh=0.01", "dt_init=3e-6",
+            "save_every=2", "vtk_every=4")
+    _cli(*args, "--out", tmp_path)
+    expected = _last(tmp_path).vec.FV().NumPy().copy()
+    rows = _rows(tmp_path)
+    assert [row["accepted"] for row in rows] == ["1"] * 4
+    # Simulate interruption after step 3, before the next checkpoint.
+    Path(io.find_last_state(tmp_path / "sol")[0]).unlink()
+    frame, = (tmp_path / "vtu").glob("*.vtu")
+    frame.unlink()
+    log = tmp_path / "log.csv"
+    interrupted = b"".join(log.read_bytes().splitlines(keepends=True)[:4]) + tail
+    log.write_bytes(interrupted)
+    _cli("run", tmp_path / "config.yaml", "--max-steps", 2, "--set", "restart=true")
+    assert _rows(tmp_path) == rows
+    assert frame.exists()  # restored accepted-step count
+    np.testing.assert_allclose(_last(tmp_path).vec.FV().NumPy(), expected, rtol=1e-12)
+    backup, = tmp_path.glob("log.csv.*.bak")
+    assert backup.read_bytes() == interrupted
+
+
 def test_adaptive_restart(tmp_path):
     args = ("run", AGG, "--max-steps", 2, "--set", "maxh=0.01", "dt_init=3e-6")
     _cli(*args, "--out", tmp_path / "split")
