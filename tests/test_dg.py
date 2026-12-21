@@ -1,27 +1,31 @@
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import SplineGeometry
 
-from phasefield_dg.dg import avg, gradavg, ip_penalty, jump, tanh
+from phasefield_dg.dg import avg, fixed_l2, gradavg, ip_penalty, jump, tanh
+
+from conftest import square_mesh
 
 
-# Build ngsolve objects per test from a fresh geometry, not at import from the
-# shared global unit_square: that segfaulted the full suite at random in netgen.
 @pytest.fixture
 def mesh():
-    geo = SplineGeometry()
-    geo.AddRectangle((0, 0), (1, 1), bcs=["bottom", "right", "top", "left"])
-    return ngs.Mesh(geo.GenerateMesh(maxh=0.25))
+    return square_mesh(0.25)
+
+
+@pytest.mark.parametrize("maxh, ne", [(0.1, 230), (0.2, 52), (0.25, 34)])
+def test_square_mesh_matches_netgen_square_counts(maxh, ne):
+    # element counts of netgen's global unit square meshed at the same maxh
+    m = square_mesh(maxh)
+    assert m.ne == ne and set(m.GetBoundaries()) == {"bottom", "right", "top", "left"}
 
 
 @pytest.fixture
 def fes(mesh):
-    return ngs.L2(mesh, order=2, dgjumps=True)
+    return fixed_l2(mesh, order=2, dgjumps=True)
 
 
 def _gf(mesh, order, cf):
-    gf = ngs.GridFunction(ngs.L2(mesh, order=order))
+    gf = ngs.GridFunction(fixed_l2(mesh, order=order))
     gf.Set(cf)
     return gf
 

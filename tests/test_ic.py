@@ -1,11 +1,12 @@
 import ngsolve as ngs
 import numpy as np
 import pytest
-from netgen.geom2d import unit_square
 
 from phasefield_dg import ic
 from phasefield_dg.config import Config, PhysicsConfig
 from phasefield_dg.models import get_model
+
+from conftest import square_mesh
 
 NAMES = ["random", "spinodal", "block", "perturbed_interface", "bubble"]
 # points away from the diffuse interfaces (projection may overshoot near them)
@@ -17,9 +18,9 @@ EXPECTED_PHI = {  # phase profile phi in [-1, 1] at POINTS
 }
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def mesh():
-    return ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))
+    return square_mesh(0.1)
 
 
 def _setup(model_name, ic_name, mesh):

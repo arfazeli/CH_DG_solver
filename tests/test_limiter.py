@@ -4,21 +4,26 @@ from pathlib import Path
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import unit_square
 
+from phasefield_dg.dg import fixed_l2
 from phasefield_dg.limiter import BoundLimiter
 
+from conftest import square_mesh
+
 ROOT = Path(__file__).resolve().parents[1]
-STEP = ngs.IfPos(ngs.x - 0.43, 0.95, -0.95)  # sharp step: means inside, projection overshoots
 
 
-@pytest.fixture(scope="module")
+def _step():  # sharp step: means inside, projection overshoots
+    return ngs.IfPos(ngs.x - 0.43, 0.95, -0.95)
+
+
+@pytest.fixture
 def mesh():
-    return ngs.Mesh(unit_square.GenerateMesh(maxh=0.2))
+    return square_mesh(0.2)
 
 
 def _gf(mesh, order):
-    fes = ngs.L2(mesh, order=order)
+    fes = fixed_l2(mesh, order=order)
     return fes, ngs.GridFunction(fes)
 
 
@@ -57,7 +62,7 @@ def test_within_bounds_untouched(mesh, order):
 @pytest.mark.parametrize("order", [1, 2, 3])
 def test_overshoot_limited_mean_kept(mesh, order):
     fes, gf = _gf(mesh, order)
-    gf.Set(STEP)
+    gf.Set(_step())
     lim = BoundLimiter(mesh, fes, (-1.0, 1.0), order)
     before = _checkpoint_values(lim, gf, mesh)
     dofs = np.array([list(fes.GetDofNrs(el)) for el in mesh.Elements(ngs.VOL)])
@@ -105,9 +110,9 @@ def test_order1_matches_legacy(mesh):
 
 
 def test_works_on_product_space_component(mesh):
-    fes = ngs.FESpace([ngs.L2(mesh, order=2), ngs.L2(mesh, order=2)])
+    fes = ngs.FESpace([fixed_l2(mesh, order=2), fixed_l2(mesh, order=2)])
     s = ngs.GridFunction(fes)
-    s.components[1].Set(STEP)
+    s.components[1].Set(_step())
     other = s.components[0].vec.FV().NumPy().copy()
     lim = BoundLimiter(mesh, fes.components[1], (-1.0, 1.0), 2)
     assert lim.apply(s.components[1]).n_limited > 0

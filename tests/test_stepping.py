@@ -3,12 +3,13 @@ import math
 import numpy as np
 import ngsolve as ngs
 import pytest
-from netgen.geom2d import SplineGeometry
 
 from phasefield_dg import ic, newton
 from phasefield_dg.config import Config, PhysicsConfig, TimeSteppingConfig
 from phasefield_dg.models import CHModel
 from phasefield_dg.stepping import AdaptiveStepDoubling, FixedStep
+
+from conftest import square_mesh
 
 TAU = 1e-6
 NEWTON = dict(tol=1e-8, maxits=50, components=None, freeze_jacobian=False, freedofs=None)
@@ -16,9 +17,7 @@ NEWTON = dict(tol=1e-8, maxits=50, components=None, freeze_jacobian=False, freed
 
 @pytest.fixture
 def problem():
-    geo = SplineGeometry()
-    geo.AddRectangle((0, 0), (1, 1), bcs=["bottom", "right", "top", "left"])
-    mesh = ngs.Mesh(geo.GenerateMesh(maxh=0.25))
+    mesh = square_mesh(0.25)
     model = CHModel(Config(physics=PhysicsConfig(model="CH"),
                            time_stepping=TimeSteppingConfig(tau=TAU)))
     fes = model.spaces(mesh)
