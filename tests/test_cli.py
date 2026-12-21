@@ -97,6 +97,30 @@ def test_restart_and_post(tmp_path):
     assert len(list((tmp_path / "vtu").glob("*.vtu"))) == 4
 
 
+def test_subnanosecond_checkpoint_times(tmp_path):
+    args = ("run", CH, "--out", tmp_path, "--max-steps", 2, "--set",
+            "maxh=0.25", "tau=5e-10", "vtk_every=1")
+    _cli(*args)
+    _cli(*args, "restart=true")
+    times = [float(row["t"]) for row in _rows(tmp_path)]
+    assert len(set(times)) == 4
+    assert io.find_last_state(tmp_path / "sol")[1] == times[-1]
+    assert len(list((tmp_path / "sol").glob("*.sol"))) == 4
+    assert len(list((tmp_path / "vtu").glob("*.vtu"))) == 4
+    _cli("post", tmp_path)
+    from xml.etree import ElementTree
+    data = ElementTree.parse(tmp_path / "transient.pvd").iter("DataSet")
+    assert [float(elem.attrib["timestep"]) for elem in data] == times
+
+
+def test_restart_preserves_discretisation(tmp_path):
+    args = ("run", CH, "--out", tmp_path, "--max-steps", 1, "--set", "maxh=0.25")
+    _cli(*args)
+    for key in ("limiter=true", "penalty_param=9", "eps_p=0.01"):
+        _cli(*args, "restart=true", key, error="discretisation")
+    assert len(_rows(tmp_path)) == 1
+
+
 def test_adaptive_restart(tmp_path):
     args = ("run", AGG, "--max-steps", 2, "--set", "maxh=0.01", "dt_init=3e-6")
     _cli(*args, "--out", tmp_path / "split")

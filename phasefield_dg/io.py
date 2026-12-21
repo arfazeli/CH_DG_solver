@@ -33,7 +33,11 @@ def write_vtk(mesh, s, model, filename, subdivision=1):
 
 
 def state_path(directory, t):
-    return str(Path(directory) / "result_{:.8f}.sol".format(round(t, 8)))
+    # Keep legacy names only when eight decimal places retain the exact time.
+    stamp = f"{t:.8f}"
+    if float(stamp) != t:
+        stamp = repr(float(t))
+    return str(Path(directory) / f"result_{stamp}.sol")
 
 
 def _time_of(path):

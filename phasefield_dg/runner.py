@@ -31,7 +31,10 @@ def _resume(directory, cfg, adaptive):
             or saved.time_stepping.adaptive != adaptive):
         raise ValueError("restart requires the saved physics, order and stepping mode")
     path, _ = io.find_last_state(directory / "sol")
-    # State filenames round to eight decimals. The log preserves t and the next dt.
+    for key in ("limiter", "penalty_param", "eps_p"):
+        if getattr(saved.discretisation, key) != getattr(cfg.discretisation, key):
+            raise ValueError(f"restart requires the saved discretisation.{key}")
+    # The log also records the next step size after rejected attempts.
     count, t, dt = 0, 0.0, None
     with (directory / "log.csv").open() as stream:
         for row in csv.DictReader(stream):
@@ -182,5 +185,5 @@ def _save_mesh(mesh, directory):
 def _save(s, directory, t):
     path = Path(io.state_path(directory / "sol", t))
     if path.exists():
-        raise FileExistsError(f"state time rounds to an existing file: {path}")
+        raise FileExistsError(f"state already exists: {path}")
     io.save_state(s, directory / "sol", t)
