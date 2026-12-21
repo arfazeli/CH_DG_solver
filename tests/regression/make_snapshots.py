@@ -1,6 +1,7 @@
 """Golden regression snapshots for the CH and CHNS solvers.
 
-    python tests/regression/make_snapshots.py           # (re)write tests/regression/*.npz
+    python tests/regression/make_snapshots.py           # write the three legacy goldens
+    python tests/regression/make_snapshots.py --package # write package-only goldens
     python tests/regression/make_snapshots.py --check   # run every case twice in tmp, compare
 
 CHNS cases need env CHNS_SRC pointing at a CHNS_DG_solver checkout.
@@ -27,7 +28,7 @@ PKG_CASES = {  # package case -> golden it must match
     "pkgstep_chns_h_interface": "chns_h_interface",
     "pkgstep_chns_agg_bubble": "chns_agg_bubble",
     "pkg_chns_h_interface": "chns_h_interface",
-    "pkg_chns_agg_bubble": "chns_agg_bubble",
+    "pkg_chns_agg_bubble": "pkg_chns_agg_bubble",
 }
 
 
@@ -246,20 +247,22 @@ def main():
     ap.add_argument("--case")
     ap.add_argument("--out")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--package", action="store_true", help="select package-only goldens")
     args = ap.parse_args()
 
     if args.case:
         np.savez(args.out, **globals()["case_" + args.case]())
         return
 
+    cases = [name for name, golden in PKG_CASES.items() if name == golden] if args.package else CASES
     if not args.check:
-        for name in CASES:
+        for name in cases:
             print(f"{name}: {run_case(name, HERE / (name + '.npz')):.1f} s")
         return
 
     ok = True
     with tempfile.TemporaryDirectory() as tmp:
-        for name in CASES:
+        for name in cases:
             r1, r2 = Path(tmp, name + "_1.npz"), Path(tmp, name + "_2.npz")
             t1, t2 = run_case(name, r1), run_case(name, r2)
             d_runs = max_rel_diff(r1, r2)

@@ -99,3 +99,34 @@ def test_ic(ic_fn):
             assert abs(val - icfg.spinodal_mean) <= icfg.spinodal_noise + 1e-12
         assert max(values) - min(values) > 1e-3
     np.testing.assert_array_equal(sold.vec.FV().NumPy(), s.vec.FV().NumPy())
+
+
+def test_agg_mass_tracks_previous_phase(mesh):
+    model = ModelAGG(_cfg("AGG", matched=False))
+    fes = model.spaces(mesh)
+    old, velocity = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    _, b = model.forms(fes, ngs.Parameter(1e-4), old)
+    velocity.components[0].Set(ngs.CF((1, 0)))
+    phys = model.cfg.physics
+    for phase, density in [(-1, phys.rho1), (1, phys.rho2), (-1.01, phys.rho1)]:
+        old.components[2].Set(phase)
+        b.Assemble()
+        assert ngs.InnerProduct(velocity.vec, b.mat * velocity.vec) == pytest.approx(density)
+
+
+def test_agg_transport_does_no_work_for_continuous_velocity(mesh):
+    cfg = _cfg("AGG", matched=False)
+    cfg.discretisation.order = 3
+    cfg.physics.g = cfg.physics.eta1 = cfg.physics.eta2 = 0
+    model = ModelAGG(cfg)
+    fes = model.spaces(mesh)
+    state, velocity = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    # Curl of x(1-x)y(1-y) has zero divergence and zero normal trace.
+    x, y = ngs.x - 0.5, ngs.y - 0.5
+    state.components[0].Set(ngs.CF((-2 * y * (0.25 - x*x), 2 * x * (0.25 - y*y))))
+    state.components[2].Set(16 * x * y * (y*y - x*x))
+    velocity.components[0].vec.data = state.components[0].vec
+    a, _ = model.forms(fes, ngs.Parameter(1), state)
+    residual = state.vec.CreateVector()
+    a.Apply(state.vec, residual)
+    assert ngs.InnerProduct(velocity.vec, residual) == pytest.approx(0, abs=1e-12)
