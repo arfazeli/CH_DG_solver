@@ -1,75 +1,51 @@
-# Cahn–Hilliard DG Solver
+# PhaseField-DG
 
-Solves the Cahn–Hilliard equation using a discontinuous Galerkin (DG) method with adaptive mesh refinement, implemented in [NGSolve](https://ngsolve.org).
+Discontinuous Galerkin solvers for phase separation and incompressible two-phase flow, built on [NGSolve](https://ngsolve.org/).
 
----
+<p align="center">
+  <a href="docs/media/spinodal.mp4"><img src="docs/media/spinodal.gif" height="300" alt="Spinodal decomposition (Cahn–Hilliard)"></a>
+  <a href="docs/media/rising_bubble.mp4"><img src="docs/media/rising_bubble.gif" height="300" alt="Rising bubble with a 1:1000 density ratio (AGG)"></a>
+</p>
+<p align="center"><em>Left: spinodal decomposition (Cahn–Hilliard). Right: rising bubble with a 1:1000 density ratio (AGG).</em></p>
 
-## Equations
+## Models
 
-The Cahn–Hilliard equation describes phase separation of a binary mixture. The phase field $c \in [0,1]$ and chemical potential $\mu$ satisfy:
-
-$$\frac{\partial c}{\partial t} + \nabla \cdot (-M \nabla \mu) = 0$$
-
-$$\mu = \frac{dF}{dc} - \lambda \nabla^2 c$$
-
-where the bulk free energy density is the double-well potential:
-
-$$F(c) = 100\, c^2 (1 - c)^2$$
-
-giving:
-
-$$\frac{dF}{dc} = 200\, c\,(1 - c)\,(1 - 2c)$$
-
----
-
-## Method
-
-- **Spatial discretisation:** Interior Penalty DG
-- **Time integration:** Implicit Euler with Newton iteration
-- **AMR:** Zienkiewicz–Zhu gradient-recovery error estimator on $\nabla c$
-
----
-
-## Requirements
-
-- Python 3.9+
-- [NGSolve](https://ngsolve.org) (includes Netgen and its GUI)
-- NumPy
-
-```bash
-pip install -r requirements.txt
-```
-
----
-
-## Running
-
-```bash
-python ch.py
-```
-To view results in ParaView, bundle the snapshots into a time series:
-
-```bash
-python vtu_post_processor.py
-```
-
-which creates `cahnhilliard.pvd`.
-
-### Files
-
-| File | Purpose |
+| Model | Use it for |
 |---|---|
-| `ch.py` | Main script: mesh, time loop, GUI |
-| `user_settings.py` | Simulation parameters |
-| `weakform.py` | DG weak form of the CH equations |
-| `solver.py` | Newton iteration (and an optional bound limiter) |
-| `ic_bc.py` | Random per-element binary initial condition (seeded) |
-| `amr.py` | ZZ error estimator, mesh refinement, VTK output |
-| `helpers.py` | DG jump/average operators |
-| `vtu_post_processor.py` | Collects VTU snapshots into a `.pvd` for ParaView |
+| [Cahn–Hilliard](phasefield_dg/models/ch.py) | Phase separation with a prescribed velocity |
+| [Model H](phasefield_dg/models/chns_h.py) | Two-phase flow with matched densities and viscosities |
+| [AGG](phasefield_dg/models/chns_agg.py) | Two-phase flow with different densities and viscosities ([Abels, Garcke & Grün, 2011](https://arxiv.org/abs/1104.1336)) |
 
----
+All models use interior-penalty DG on fixed meshes and a shared Newton solver. The coupled models use adaptive time stepping, and an optional limiter keeps the phase field within its bounds.
 
-## Sample Output
+## Quick start
 
-[![Spinodal decomposition of a 50/50 mixture, cutaway view](docs/media/spinodal.gif)](docs/media/spinodal.mp4)
+Requires Python 3.12. From the repository root:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e .
+```
+
+Run a case and convert the results for [ParaView](https://www.paraview.org/):
+
+```bash
+python -m phasefield_dg run cases/bubble_agg.yaml --out runs/bubble
+python -m phasefield_dg post runs/bubble
+```
+
+Then open `runs/bubble/transient.pvd`. Override any setting with `--set`, and continue a run from its last checkpoint:
+
+```bash
+python -m phasefield_dg run cases/bubble_agg.yaml --out runs/coarse --set maxh=0.005
+python -m phasefield_dg run runs/coarse/config.yaml --set restart=true
+```
+
+## Tests
+
+```bash
+CHNS_SRC=legacy/chns python -m pytest -q tests
+```
+
+The original CH and CHNS scripts are kept in the repository root and [`legacy/chns`](legacy/chns/) for regression comparisons. New runs should use `python -m phasefield_dg`.
