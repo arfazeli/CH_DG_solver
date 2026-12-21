@@ -69,15 +69,17 @@ def test_h_and_agg_agree_for_matched_phases(mesh):
     np.testing.assert_allclose(out[1], out[0], rtol=1e-12, atol=1e-12 * np.abs(out[0]).max())
 
 
-@pytest.mark.parametrize("ic_fn", [ic.spinodal, ic.block, ic.perturbed_interface, ic.bubble])
-def test_ic(ic_fn):
+@pytest.mark.parametrize("name", ["spinodal", "block", "perturbed_interface", "bubble"])
+def test_ic(name):
     mesh = ngs.Mesh(unit_square.GenerateMesh(maxh=0.1))  # coarser meshes overshoot near tanh tails
     cfg = _cfg("H")
     cfg.initial_condition.bubble_x = cfg.initial_condition.bubble_y = 0.5
     cfg.initial_condition.bubble_r = 0.2
-    fes = ModelH(cfg).spaces(mesh)
+    cfg.initial_condition.type = name
+    model = ModelH(cfg)
+    fes = model.spaces(mesh)
     s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
-    ic_fn(s, sold, mesh, cfg)
+    ic.apply(model, s, sold, mesh, cfg)
     c = s.components[2]
     # points away from the diffuse interfaces (projection may overshoot near them)
     points = [(0.05, 0.05), (0.95, 0.95), (0.05, 0.95), (0.95, 0.05)]
@@ -90,7 +92,6 @@ def test_ic(ic_fn):
         "perturbed_interface": (-1, 1, 1, -1),   # c = +1 above y = 0.5
         "bubble": (1, 1, 1, 1),                  # corners lie outside the bubble
     }
-    name = ic_fn.__name__
     if name in expected:
         np.testing.assert_allclose(values, expected[name], atol=1e-3)
     else:  # spinodal: cell averages within mean +- noise, and not all equal

@@ -149,8 +149,9 @@ def case_pkg_ch_random():
     model = get_model(cfg)
     fes = model.spaces(mesh)
     s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
-    ic.random_binary(s, mesh, seed=42)
-    sold.vec.data = s.vec
+    cfg.initial_condition.type = "random"
+    cfg.initial_condition.spinodal_seed = 42
+    ic.apply(model, s, sold, mesh, cfg)
     dt = ngs.Parameter(tau)
     a, b = model.forms(fes, dt, sold)
     stepper = FixedStep(s, sold, a, b, dt, newton_options=model.newton_options(fes),
@@ -161,9 +162,10 @@ def case_pkg_ch_random():
             "mu": s.components[1].vec.FV().NumPy().copy()}
 
 
-def _pkg_chns_run(cfg, mesh_fn, set_ic, steps=3):
+def _pkg_chns_run(cfg, mesh_fn, steps=3):
     """Package-only CHNS run; same construction order as legacy chns.py."""
     import ngsolve as ngs
+    from phasefield_dg import ic
     from phasefield_dg.models import get_model
     from phasefield_dg.stepping import AdaptiveStepDoubling
 
@@ -175,7 +177,7 @@ def _pkg_chns_run(cfg, mesh_fn, set_ic, steps=3):
     ts = cfg.time_stepping
     dt = ngs.Parameter(ts.dt_init)
     a, b = model.forms(fes, dt, sold)
-    set_ic(s, sold, mesh, cfg)
+    ic.apply(model, s, sold, mesh, cfg)
     stepper = AdaptiveStepDoubling(
         s, sold, a, b, dt, mesh, newton_options=model.newton_options(fes),
         tolerances=model.error_tolerances(), dt_min=ts.dt_min, dt_max=ts.dt_max,
@@ -192,22 +194,19 @@ def case_pkg_chns_h_interface():
     sys.path.insert(0, str(CH_ROOT))
     import ngsolve as ngs
     from netgen.geom2d import unit_square
-    from phasefield_dg import ic
     from phasefield_dg.config import Config
     cfg = Config()
     cfg.physics.model = "H"
     cfg.physics.rho2, cfg.physics.eta2 = cfg.physics.rho1, cfg.physics.eta1
     cfg.physics.eps_ch = 0.01
     cfg.initial_condition.type = "perturbed_interface"
-    return _pkg_chns_run(cfg, lambda c: ngs.Mesh(unit_square.GenerateMesh(maxh=0.1)),
-                         ic.perturbed_interface)
+    return _pkg_chns_run(cfg, lambda c: ngs.Mesh(unit_square.GenerateMesh(maxh=0.1)))
 
 
 def case_pkg_chns_agg_bubble():
     sys.path.insert(0, str(CH_ROOT))
     import ngsolve as ngs
     from netgen.geom2d import SplineGeometry
-    from phasefield_dg import ic
     from phasefield_dg.config import Config
 
     def mesh_fn(c):
@@ -218,7 +217,7 @@ def case_pkg_chns_agg_bubble():
     cfg = Config()
     cfg.physics.model = "AGG"
     cfg.initial_condition.type = "bubble"
-    return _pkg_chns_run(cfg, mesh_fn, ic.bubble)
+    return _pkg_chns_run(cfg, mesh_fn)
 
 
 # ── driver ───────────────────────────────────────────────────────────────────
