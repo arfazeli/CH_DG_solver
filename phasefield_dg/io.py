@@ -93,19 +93,27 @@ def write_pvd(path, entries):
 def sol_to_vtu(run_dir, model, mesh=None, subdivision=2, delete_sol=False):
     """Convert <run_dir>/sol/*.sol to <run_dir>/vtu/*.vtu and write transient.pvd.
 
+    A state with its own .vol file (adaptive meshes) is read on that mesh.
     Serial: VTKOutput is not thread-safe, and a process pool isn't worth it here.
     """
     run_dir = Path(run_dir)
     if mesh is None:
         mesh = load_mesh(run_dir)
-    s = ngs.GridFunction(model.spaces(mesh))
+    s = None
     entries = []
     states = _sorted_states(run_dir / "sol")
     log.info("converting %d .sol files in %s", len(states), run_dir / "sol")
     for sol in states:
+        own_mesh = sol.with_suffix(".vol")
+        if own_mesh.exists():
+            mesh = ngs.Mesh(str(own_mesh))
+            s = None
+        if s is None:
+            s = ngs.GridFunction(model.spaces(mesh))
         load_state(s, sol)
         write_vtk(mesh, s, model, run_dir / "vtu" / sol.stem, subdivision=subdivision)
         entries.append((_time_of(sol), f"vtu/{sol.stem}.vtu"))
         if delete_sol:
             os.remove(sol)
+            own_mesh.unlink(missing_ok=True)
     return write_pvd(run_dir / "transient.pvd", entries)

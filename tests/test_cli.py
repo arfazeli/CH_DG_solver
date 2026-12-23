@@ -37,8 +37,11 @@ def _rows(out):
 
 def _last(out):
     model = get_model(load_yaml(out / "config.yaml"))
-    s = ngs.GridFunction(model.spaces(io.load_mesh(out)))
-    io.load_state(s, io.find_last_state(out / "sol")[0])
+    path = Path(io.find_last_state(out / "sol")[0])
+    own_mesh = path.with_suffix(".vol")
+    mesh = ngs.Mesh(str(own_mesh)) if own_mesh.exists() else io.load_mesh(out)
+    s = ngs.GridFunction(model.spaces(mesh))
+    io.load_state(s, path)
     return s
 
 
@@ -69,7 +72,8 @@ def test_cli_matches_reference(tmp_path, case, h, n):
 
 
 @pytest.mark.parametrize("name,h", [("spinodal_ch", 0.25), ("bubble_agg", 0.005),
-                                    ("perturbed_interface_h", 0.2), ("block_agg", 0.2)])
+                                    ("perturbed_interface_h", 0.2), ("block_agg", 0.2),
+                                    ("spinodal_amr", 0.2)])
 def test_cases(tmp_path, name, h):
     case = CASES / f"{name}.yaml"
     cfg = load_yaml(case)
@@ -80,7 +84,7 @@ def test_cases(tmp_path, name, h):
     assert load_yaml(tmp_path / "config.yaml").physics == cfg.physics
 
 
-@pytest.mark.parametrize("setting,message", [("amr=true", "not supported yet"),
+@pytest.mark.parametrize("setting,message", [("amr_levels=two", "amr_levels"),
                                                ("bogus=1", "unknown config key"),
                                                ("physics.maxh=1", "physics.maxh"),
                                                ("adaptive=maybe", "adaptive")])
@@ -125,7 +129,7 @@ def test_subnanosecond_checkpoint_times(tmp_path):
 def test_restart_preserves_discretisation(tmp_path):
     args = ("run", CH, "--out", tmp_path, "--max-steps", 1, "--set", "maxh=0.25")
     _cli(*args)
-    for key in ("limiter=true", "penalty_param=9", "eps_p=0.01"):
+    for key in ("limiter=true", "penalty_param=9", "eps_p=0.01", "amr=true"):
         _cli(*args, "restart=true", key, error="discretisation")
     assert len(_rows(tmp_path)) == 1
 

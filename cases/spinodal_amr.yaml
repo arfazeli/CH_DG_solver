@@ -1,0 +1,26 @@
+# Phase separation from noise on a mesh that follows the interfaces.
+# The run starts on the coarse mesh, refines as droplets form and coarsens as they merge.
+model: CH
+type: spinodal
+spinodal_mean: -0.3
+spinodal_noise: 0.1
+domain_width: 1
+domain_height: 1
+maxh: 0.05
+amr: true
+amr_levels: 2
+amr_every: 5
+amr_theta: 1.4
+M_mob: 1
+lambda_ch: 1e-2
+penalty_param: 4
+velocity: [0, 0]
+adaptive: true
+local_tol: 1e-3
+dt_init: 1e-7
+dt_min: 1e-10
+dt_max: 1e-4
+newton_tol: 1e-6
+newton_maxits: 20
+t_final: 5e-4
+save_every: 5

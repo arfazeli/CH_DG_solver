@@ -189,6 +189,10 @@ REGISTRY = {
 }
 
 
+# Drawn per cell, so they depend on the mesh and cannot be set again on a refined one.
+PER_CELL = {"random", "spinodal"}
+
+
 def apply(model, s, sold, mesh, cfg):
     """Set the initial condition named by cfg.initial_condition.type."""
     name = cfg.initial_condition.type.strip().lower()

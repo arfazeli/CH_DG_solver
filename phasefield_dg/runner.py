@@ -1,4 +1,4 @@
-"""Run one fixed-mesh case and checkpoint accepted solutions."""
+"""Run one case and checkpoint accepted solutions."""
 import csv
 import os
 import shutil
@@ -11,7 +11,7 @@ import ngsolve as ngs
 import yaml
 from netgen.geom2d import SplineGeometry
 
-from phasefield_dg import ic, io
+from phasefield_dg import amr, ic, io
 from phasefield_dg.config import load_yaml
 from phasefield_dg.limiter import BoundLimiter
 from phasefield_dg.models import get_model
@@ -33,7 +33,7 @@ def _resume(directory, cfg, adaptive):
             or saved.time_stepping.adaptive != adaptive):
         raise ValueError("restart requires the saved physics, order and stepping mode")
     path, checkpoint = io.find_last_state(directory / "sol")
-    for key in ("limiter", "penalty_param", "eps_p"):
+    for key in ("limiter", "penalty_param", "eps_p", "amr"):
         if getattr(saved.discretisation, key) != getattr(cfg.discretisation, key):
             raise ValueError(f"restart requires the saved discretisation.{key}")
     # The log is flushed on each attempt, checkpoints only every save_every
@@ -72,10 +72,29 @@ def _restore_log(path, end):
         stream.truncate(end)
 
 
+def _discretise(model, cfg, mesh, dt, adaptive):
+    """Spaces, forms and time stepper on one mesh."""
+    disc, ts = cfg.discretisation, cfg.time_stepping
+    fes = model.spaces(mesh)
+    s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    parameter = ngs.Parameter(dt)
+    a, b = model.forms(fes, parameter, sold)
+    options = dict(newton_options=model.newton_options(fes), reassemble_b=model.reassemble_b)
+    if disc.limiter:
+        limiter = BoundLimiter(mesh, fes.components[model.c_index], model.bounds, disc.order)
+        options["limiter"] = lambda solution: limiter.apply(solution.components[model.c_index])
+    if not adaptive:
+        return s, sold, FixedStep(s, sold, a, b, parameter, taskmanager=False, **options)
+    tolerances = ({model.c_index: ts.local_tol} if model.name == "CH"
+                  else model.error_tolerances())
+    if not all(isfinite(v) and v > 0 for v in tolerances.values()):
+        raise ValueError("adaptive tolerances must be finite and positive")
+    return s, sold, AdaptiveStepDoubling(s, sold, a, b, parameter, mesh, tolerances=tolerances,
+                                         dt_min=ts.dt_min, dt_max=ts.dt_max, **options)
+
+
 def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
     disc, ts, output = cfg.discretisation, cfg.time_stepping, cfg.output
-    if disc.amr:
-        raise NotImplementedError("adaptive mesh refinement is not supported yet")
     model = get_model(cfg)
     adaptive = model.name != "CH" if ts.adaptive is None else ts.adaptive
     directory = Path(output.out_dir if out_dir is None else out_dir)
@@ -88,6 +107,11 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
         raise ValueError("t_final must be finite and nonnegative")
     if adaptive and not (0 < ts.dt_min <= ts.dt_max and isfinite(ts.dt_max)):
         raise ValueError("expected 0 < dt_min <= dt_max")
+    if disc.amr and not (disc.amr_levels > 0 and disc.amr_every > 0 and isfinite(disc.amr_theta)
+                         and disc.amr_theta > 0 and isfinite(disc.amr_buffer)
+                         and disc.amr_buffer >= 0):
+        raise ValueError("amr_levels, amr_every and amr_theta must be positive "
+                         "and amr_buffer nonnegative")
     ngs.SetNumThreads(threads)
     if gui:
         import netgen.gui
@@ -95,7 +119,10 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
     state, count, t, dt = None, 0, 0.0, None
     if ts.restart:
         state, count, t, dt, trim = _resume(directory, cfg, adaptive)
-        mesh = io.load_mesh(directory)
+        base = mesh = io.load_mesh(directory)
+        maxh = load_yaml(directory / "config.yaml").discretisation.maxh
+        if disc.amr:
+            mesh = ngs.Mesh(str(Path(state).with_suffix(".vol")))
     else:
         if directory.exists() and any(directory.iterdir()):
             raise FileExistsError(f"{directory} is not empty, choose --out or set restart=true")
@@ -104,40 +131,34 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
         geo = SplineGeometry()
         geo.AddRectangle((0, 0), (disc.domain_width, disc.domain_height),
                          bcs=["bottom", "right", "top", "left"])
-        mesh = ngs.Mesh(geo.GenerateMesh(maxh=disc.maxh))
+        base = mesh = ngs.Mesh(geo.GenerateMesh(maxh=disc.maxh))
+        maxh = disc.maxh
     if dt is None:
         dt = ts.dt_init if adaptive else ts.tau
     if not isfinite(dt) or dt <= 0:
         raise ValueError("time step must be finite and positive")
 
-    fes = model.spaces(mesh)
-    s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
+    def adapted():
+        return amr.adapted_mesh(base, s.components[model.c_index], model.bounds, maxh=maxh,
+                                levels=disc.amr_levels, theta=disc.amr_theta,
+                                buffer=disc.amr_buffer)
+
+    s, sold, stepper = _discretise(model, cfg, mesh, dt, adaptive)
     if state:
         io.load_state(s, state)
         sold.vec.data = s.vec
-    elif model.name == "CH":
-        ic.apply(model, s, sold, mesh, cfg)
-    parameter = ngs.Parameter(dt)
-    a, b = model.forms(fes, parameter, sold)
-    if not state and model.name != "CH":
-        ic.apply(model, s, sold, mesh, cfg)
-    c = s.components[model.c_index]
-    if gui:
-        ngs.Draw(c, mesh, "c")
-
-    options = dict(newton_options=model.newton_options(fes), reassemble_b=model.reassemble_b)
-    if disc.limiter:
-        limiter = BoundLimiter(mesh, fes.components[model.c_index], model.bounds, disc.order)
-        options["limiter"] = lambda solution: limiter.apply(solution.components[model.c_index])
-    if adaptive:
-        tolerances = ({model.c_index: ts.local_tol} if model.name == "CH"
-                      else model.error_tolerances())
-        if not all(isfinite(v) and v > 0 for v in tolerances.values()):
-            raise ValueError("adaptive tolerances must be finite and positive")
-        stepper = AdaptiveStepDoubling(s, sold, a, b, parameter, mesh, tolerances=tolerances,
-                                       dt_min=ts.dt_min, dt_max=ts.dt_max, **options)
     else:
-        stepper = FixedStep(s, sold, a, b, parameter, taskmanager=False, **options)
+        ic.apply(model, s, sold, mesh, cfg)
+        # Resolve a given profile before the first step; noise starts on the base mesh.
+        if disc.amr and cfg.initial_condition.type.strip().lower() not in ic.PER_CELL:
+            for _ in range(disc.amr_levels + 1):
+                if (new_mesh := adapted()) is None:
+                    break
+                mesh = new_mesh
+                s, sold, stepper = _discretise(model, cfg, mesh, dt, adaptive)
+                ic.apply(model, s, sold, mesh, cfg)
+    if gui:
+        ngs.Draw(s.components[model.c_index], mesh, "c")
 
     if not ts.restart:
         directory.mkdir(parents=True, exist_ok=True)
@@ -147,7 +168,7 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
         resolved["output"]["out_dir"] = str(directory)
         with (directory / "config.yaml").open("x") as stream:
             yaml.safe_dump(resolved, stream, sort_keys=False)
-        _save_mesh(mesh, directory)
+        _save_mesh(base, directory / "mesh.vol")
 
     if ts.restart and trim is not None:
         _restore_log(directory / "log.csv", trim)
@@ -158,7 +179,8 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
         log = csv.writer(stream)
         if not ts.restart:
             log.writerow(["t", "dt", "accepted", "its", "dt_new",
-                          *("error_" + name for name in model.components), "mass"])
+                          *("error_" + name for name in model.components), "mass",
+                          *(["cells"] if disc.amr else [])])
         while t < ts.t_final and (max_steps is None or steps + rejects < max_steps):
             trial = min(dt, ts.t_final - t)
             if t + trial <= t:
@@ -172,6 +194,16 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
                 if ts.t_final - t <= ulp(ts.t_final):
                     t = ts.t_final
                 count += 1
+                # Adapt before saving, so a restart continues from the same mesh.
+                if disc.amr and count % disc.amr_every == 0 and (new_mesh := adapted()):
+                    old, mesh = s, new_mesh
+                    s, sold, stepper = _discretise(model, cfg, mesh, dt, adaptive)
+                    amr.transfer(old, s, model.c_index)
+                    if stepper.limiter:
+                        stepper.limiter(s)
+                    sold.vec.data = s.vec
+                    if gui:
+                        ngs.Draw(s.components[model.c_index], mesh, "c")
                 if gui:
                     ngs.Redraw()
             else:
@@ -180,38 +212,40 @@ def run(cfg, *, out_dir=None, max_steps=None, gui=False) -> RunSummary:
                 dt = result.dt_new
             errors = result.errors or ("",) * len(model.components)
             log.writerow([t, trial, int(result.accepted), result.its, dt, *errors,
-                          ngs.Integrate(c, mesh)])
+                          ngs.Integrate(s.components[model.c_index], mesh),
+                          *([mesh.ne] if disc.amr else [])])
             stream.flush()
             if result.accepted:
                 if count % ts.save_every == 0:
                     saved_t = t
-                    _save(s, directory, t)
+                    _save(s, directory, t, mesh if disc.amr else None)
                 if output.vtk_every and count % output.vtk_every == 0:
                     stem = Path(io.state_path(directory / "sol", t)).stem
                     io.write_vtk(mesh, s, model, directory / "vtu" / stem)
             elif not adaptive or trial <= ts.dt_min:
                 if t != saved_t:
-                    _save(s, directory, t)
+                    _save(s, directory, t, mesh if disc.amr else None)
                 raise RuntimeError("step rejected at dt_min" if adaptive else "fixed-step Newton failed")
 
     if t != saved_t:
-        _save(s, directory, t)
+        _save(s, directory, t, mesh if disc.amr else None)
     return RunSummary(t, steps, rejects, failures, directory)
 
 
-def _save_mesh(mesh, directory):
+def _save_mesh(mesh, path):
     # Netgen prints 16 decimal places, losing bits on small domains.
-    path = Path(io.save_mesh(mesh, directory))
+    mesh.ngmesh.Save(str(path))
     lines = path.read_text().splitlines(keepends=True)
     start = lines.index("points\n") + 2
     points = mesh.ngmesh.Coordinates()
     if int(lines[start - 1]) != len(points):
-        raise ValueError("unexpected point count in mesh.vol")
+        raise ValueError(f"unexpected point count in {path.name}")
     lines[start:start + len(points)] = [f"{x:.17g} {y:.17g} 0\n" for x, y in points]
     path.write_text("".join(lines))
 
 
-def _save(s, directory, t):
+def _save(s, directory, t, mesh=None):
+    """Save the state, with its own mesh next to it if one is given."""
     path = Path(io.state_path(directory / "sol", t))
     if path.exists():
         raise FileExistsError(f"state already exists: {path}")
@@ -219,4 +253,7 @@ def _save(s, directory, t):
     path.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=path.parent) as staging:
         complete = io.save_state(s, staging, t)
+        if mesh is not None:  # in place before the state that needs it
+            _save_mesh(mesh, Path(staging) / "mesh.vol")
+            os.replace(Path(staging) / "mesh.vol", path.with_suffix(".vol"))
         os.link(complete, path)  # atomic publication without overwriting a state
