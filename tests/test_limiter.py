@@ -1,4 +1,3 @@
-import importlib.util
 from pathlib import Path
 
 import numpy as np
@@ -92,20 +91,25 @@ def test_random_with_mean_clipping(mesh, order):
     assert abs(ngs.Integrate(gf, mesh) - mass_before - stats.mass_change) < 1e-12
 
 
-def _legacy_limiter():
-    spec = importlib.util.spec_from_file_location("legacy_chns_limiter",
-                                                  ROOT / "legacy" / "chns" / "Limiter.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.Limiter
+def _joshaghani_order1(gf, r1, r2):
+    """Order-1 triangle limiter of the original CHNS solver, for means inside the bounds."""
+    v = gf.vec.FV().NumPy().reshape(-1, 3)
+    a, b, c = v.T.copy()
+    vertices = np.stack([a - b - c, a + 2 * b, a - b + c])
+    lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+    theta = np.ones(len(a))
+    low, high = lo < r1, hi > r2
+    theta[low] = (a[low] - r1) / (a[low] - lo[low])
+    theta[high] = np.minimum(theta[high], (a[high] - r2) / (a[high] - hi[high]))
+    v[:, 1:] *= theta[:, None]
 
 
-def test_order1_matches_legacy(mesh):
+def test_order1_matches_joshaghani(mesh):
     fes, gf = _gf(mesh, 1)
     _random(gf, mesh, seed=7)
     ref = ngs.GridFunction(fes)
     ref.vec.data = gf.vec
-    _legacy_limiter()(mesh, bounds=(-1, 1)).apply(ref)
+    _joshaghani_order1(ref, -1, 1)
     stats = BoundLimiter(mesh, fes, (-1.0, 1.0), 1).apply(gf)
     assert stats.n_limited > 0 and stats.n_mean_clipped == 0
     assert np.allclose(gf.vec.FV().NumPy(), ref.vec.FV().NumPy(), rtol=0, atol=1e-13)
@@ -148,7 +152,7 @@ def test_limited_bubble_advances_conservatively():
     initial = c.vec.FV().NumPy().copy()
     mass = ngs.Integrate(c, mesh)
     # The regression suite independently compares a fresh run with this snapshot.
-    with np.load(ROOT / "tests/regression/pkg_chns_agg_bubble_limited.npz") as data:
+    with np.load(ROOT / "tests/regression/chns_agg_bubble_limited.npz") as data:
         accepted = data["dt_hist"][:, 1].sum()
         assert accepted >= 2
         assert len(data["lim_mass"]) == accepted

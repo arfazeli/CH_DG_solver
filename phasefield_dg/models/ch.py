@@ -1,4 +1,4 @@
-"""Cahn-Hilliard model, DG in space (port of the root weakform.py)."""
+"""Cahn-Hilliard model, DG in space."""
 
 import ngsolve as ngs
 

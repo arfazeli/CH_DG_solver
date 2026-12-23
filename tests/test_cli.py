@@ -41,7 +41,7 @@ def _last(out):
 
 @pytest.mark.parametrize("case,h,n,golden", [
     (CH, 0.1, 5, "ch_random"),
-    (AGG, 0.005, 3, "pkg_chns_agg_bubble"),
+    (AGG, 0.005, 3, "chns_agg_bubble"),
 ])
 def test_cli_matches_golden(tmp_path, case, h, n, golden):
     _cli("run", case, "--out", tmp_path, "--max-steps", n,

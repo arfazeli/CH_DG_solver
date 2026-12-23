@@ -1,6 +1,6 @@
 # Cahn–Hilliard validation
 
-These are checks on the pure CH solver: `weakform.py` with the convection velocity set to zero, DG order 2, implicit Euler. There are two separate questions. First, does the DG code solve the CH equation correctly? Second, does the CH model itself describe a real alloy? The first one has a clear answer: yes. The second one is still open.
+These are checks on the pure CH solver: `phasefield_dg/models/ch.py` with the convection velocity set to zero, DG order 2, implicit Euler. There are two separate questions. First, does the DG code solve the CH equation correctly? Second, does the CH model itself describe a real alloy? The first one has a clear answer: yes. The second one is still open.
 
 | What | Compared with | Outcome |
 |---|---|---|
@@ -11,13 +11,13 @@ These are checks on the pure CH solver: `weakform.py` with the convection veloci
 ## Running
 
 ```bash
-.venv/bin/python validation/linear_growth.py                     # case 1, about 9 min
-.venv/bin/python validation/fecr_coarsening.py spectral          # spectral reference, about 15 min
-.venv/bin/python validation/fecr_coarsening.py dg c0=0.5         # about 75 min each
-.venv/bin/python validation/fecr_coarsening.py dg c0=0.35
-.venv/bin/python validation/fecr_coarsening.py dg c0=0.5 legacy  # with ch.py's Newton stop rule
-.venv/bin/python validation/fecr_coarsening.py sensitivity       # spread from noise and box size, about 20 min
-.venv/bin/python validation/fecr_coarsening.py report
+python validation/linear_growth.py                     # case 1, about 9 min
+python validation/fecr_coarsening.py spectral          # spectral reference, about 15 min
+python validation/fecr_coarsening.py dg c0=0.5         # about 75 min each
+python validation/fecr_coarsening.py dg c0=0.35
+python validation/fecr_coarsening.py dg c0=0.5 legacy  # with the loose Newton stop
+python validation/fecr_coarsening.py sensitivity       # spread from noise and box size, about 20 min
+python validation/fecr_coarsening.py report
 ```
 
 Results go to `validation/out/`, which git ignores. That folder holds npz histories and frames, VTK series (`vtk_*/c.pvd`) and the plots.
@@ -36,7 +36,7 @@ We couldn't get the actual Al–Zn data points (the paper is paywalled), so the 
 
 Xu et al. measured spinodal wavelengths of 3.0 nm after 1 h, 3.6 nm after 10 h and 5.6 nm after 100 h at 773 K (Table 2, d = 2π/Q_m). We start from c₀ plus a smooth random field on the unit square (maxh 0.02, λ = 1e-2). The length scale is ℓ = 2π/k₁, with k₁ the mean wavenumber of the structure factor. We don't know exactly where Fe–35Cr sits in the miscibility gap, so we ran c₀ = 0.5 and c₀ = 0.35.
 
-**Solver check.** The DG and spectral solvers start from the same field. DG agrees with spectral to 2.2 % at c₀ = 0.5 and 3.0 % at c₀ = 0.35 up to t = 3e-4. The spectral solver itself moves by 3–4 % when we change its time step, because by late times only a handful of domains are left in the box. So DG sits inside the reference's own uncertainty. Switching to `ch.py`'s loose Newton stop (|w| ≤ 20) changes ℓ by less than 0.1 %.
+**Solver check.** The DG and spectral solvers start from the same field. DG agrees with spectral to 2.2 % at c₀ = 0.5 and 3.0 % at c₀ = 0.35 up to t = 3e-4. The spectral solver itself moves by 3–4 % when we change its time step, because by late times only a handful of domains are left in the box. So DG sits inside the reference's own uncertainty. Switching to the original solver's loose Newton stop (|w| ≤ 20) changes ℓ by less than 0.1 %.
 
 **Model check.** The simulation has no physical units, so we fit one length scale and one time scale to the 1 h and 10 h points and then predict 100 h. The answer depends on the random starting field. Over 11 runs per composition (noise amplitude 0.005 to 0.05, three seeds, and a box with 4× the area) we get:
 

@@ -1,4 +1,4 @@
-"""Pieces shared by the two CHNS models (port of legacy/chns weakform.py + chns.py)."""
+"""Pieces shared by the two CHNS models."""
 
 import ngsolve as ngs
 

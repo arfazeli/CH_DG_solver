@@ -1,11 +1,23 @@
 import logging
-from pathlib import Path
 
 import pytest
 
 from phasefield_dg.config import Config, load_yaml
 
-REPO = Path(__file__).resolve().parents[1]
+# flat file as used by the original CH solver
+FLAT_YAML = """\
+order: 2
+initial_roughness: 20.0
+tau: 1.0e-6
+tend: 3
+lamdba: 1.0e-2
+M: 1
+vtkoutput: true
+solver: "Newton"
+amr: false
+t_final: 1
+save_every: 1
+"""
 
 
 def _write(tmp_path, text):
@@ -14,8 +26,8 @@ def _write(tmp_path, text):
     return p
 
 
-def test_repo_config_yaml_loads():
-    c = load_yaml(REPO / "config.yaml")
+def test_flat_yaml_loads(tmp_path):
+    c = load_yaml(_write(tmp_path, FLAT_YAML))
     assert c.discretisation.order == 2
     assert c.physics.initial_roughness == 20.0
     assert c.time_stepping.tau == 1.0e-6

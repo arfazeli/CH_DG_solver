@@ -11,7 +11,7 @@ one length scale L* and one time scale T*:  d(t) = L* l(t / T*).
 
     .venv/bin/python validation/fecr_coarsening.py spectral        # reference runs (minutes)
     .venv/bin/python validation/fecr_coarsening.py dg c0=0.5       # DG run (long)
-    .venv/bin/python validation/fecr_coarsening.py dg c0=0.5 legacy  # ch.py's Newton stop rule
+    .venv/bin/python validation/fecr_coarsening.py dg c0=0.5 legacy  # loose Newton stop, |w| <= 20
     .venv/bin/python validation/fecr_coarsening.py report
     .venv/bin/python validation/fecr_coarsening.py sensitivity     # noise / box-size spread (~15 min)
 
@@ -23,12 +23,12 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))  # common.py chdirs to repo root
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 OUT = Path(__file__).resolve().parent / "out"
 OUT.mkdir(exist_ok=True)
 
-LAM, M, W = 1e-2, 1.0, 100.0            # lam, mobility, f = W c^2 (1-c)^2 (as in weakform.py)
+LAM, M, W = 1e-2, 1.0, 100.0            # lam, mobility, f = W c^2 (1-c)^2 (as in the CH model)
 N = 256                                 # sampling / spectral grid per unit length
 T_END = 2e-3
 T_OUT = np.geomspace(1e-5, T_END, 40)   # output times
@@ -142,7 +142,6 @@ def dg_run(c0, tag, legacy=False, maxh=0.02, dt_max=1e-6, box=1, dim=2):
     def sample():
         return dg.c(pts).reshape((n,) * dim)
 
-    from config import params
     vtk_dir = OUT / f"vtk_{tag}"; vtk_dir.mkdir(exist_ok=True)
     # ponytail: 3D VTK at subdivision 1 and every 4th output, else it runs to many GB
     vtk = VTKOutput(mesh, coefs=[dg.c], names=["c"], filename=str(vtk_dir / "c"),
@@ -151,9 +150,8 @@ def dg_run(c0, tag, legacy=False, maxh=0.02, dt_max=1e-6, box=1, dim=2):
     with TaskManager():
         for i, t_out in enumerate(T_OUT):
             while t < t_out - 1e-15:
-                params.tau = min(dt, t_out - t)
-                dg.a, dg.b = __import__("weakform").build_weakform(dg.fes)  # tau is baked into a
-                dg.mstar = dg.b.mat.CreateMatrix()
+                tau = min(dt, t_out - t)
+                dg.tau.Set(tau)
                 save = dg.s.vec.CreateVector(); save.data = dg.s.vec
                 try:
                     its = dg.step(legacy=legacy, rtol=1e-9)
@@ -162,7 +160,7 @@ def dg_run(c0, tag, legacy=False, maxh=0.02, dt_max=1e-6, box=1, dim=2):
                     dt /= 2
                     print(f"  Newton failed, dt -> {dt:.2e}", flush=True)
                     continue
-                t += params.tau
+                t += tau
                 dt = min(dt * (1.15 if its <= 4 else 1.0), max(dt_max, 0.01 * t))  # ponytail: dt ~ t once coarsening
             cs = sample()
             out.append((t, length_scale(cs), cs.min(), cs.max()))

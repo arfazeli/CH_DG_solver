@@ -1,8 +1,7 @@
 """Bound-preserving limiter for a DG phase field, any polynomial order.
 
-Zhang–Shu style scaling, the same idea as the legacy Joshaghani limiter
-(root ``solver.py`` and ``legacy/chns/Limiter.py``), which only handled
-order 1 on simplices. Here the min/max of c on each element are taken over
+Zhang–Shu style scaling, the same idea as the Joshaghani limiter in the
+original solvers, which only handled order 1 on simplices. Here the min/max of c on each element are taken over
 its vertices plus the points of an order ``2*order`` integration rule.
 
 Relies on NGSolve's L2 basis: DOF 0 is the constant 1 and all higher basis
