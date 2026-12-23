@@ -1,7 +1,4 @@
-"""CHNS Model H (matched densities and viscosities), DG in space.
-
-Port of legacy/chns/weakform.py:ModelH.
-"""
+"""CHNS Model H (matched densities and viscosities), DG in space."""
 
 import ngsolve as ngs
 

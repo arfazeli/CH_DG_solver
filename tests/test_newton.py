@@ -59,7 +59,7 @@ def _product(mesh):
                        u * v + c * q)
 
 
-# verbatim copy of the legacy CH step (solver.py:newton_solve), print dropped
+# verbatim copy of the original CH solver's Newton step, print dropped
 def _legacy_ch_newton_solve(s, mesh, rhs, b, sold, a, As, mstar, w):
     rhs.data = b.mat * sold.vec
     rhs.data -= b.mat * s.vec
@@ -98,7 +98,7 @@ def test_ch_style_matches_legacy(mesh):
 def test_chns_style_matches_legacy(mesh):
     tol, maxits = 1e-10, 50
     fes, (a, b, s, sold) = _product(mesh)
-    # verbatim copy of legacy/chns/solver.py _build_invmat/_newton_step/_do_step
+    # verbatim copy of the original CHNS solver's Newton loop
     mstar = b.mat.CreateMatrix()
     rhs, As, w = (s.vec.CreateVector() for _ in range(3))
     gf_w = ngs.GridFunction(fes)

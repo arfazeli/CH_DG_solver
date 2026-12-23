@@ -45,7 +45,12 @@ python -m phasefield_dg run runs/coarse/config.yaml --set restart=true
 ## Tests
 
 ```bash
-CHNS_SRC=legacy/chns python -m pytest -q tests
+python -m pytest -q tests
 ```
 
-The original CH and CHNS scripts are kept in the repository root and [`legacy/chns`](legacy/chns/) for regression comparisons. New runs should use `python -m phasefield_dg`.
+The regression tests compare short CH, Model H and AGG runs with stored results.
+
+
+## License
+
+[MIT](LICENSE)

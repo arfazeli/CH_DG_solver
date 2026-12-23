@@ -1,7 +1,7 @@
 """Time integrators: fixed-step implicit Euler and adaptive step doubling.
 
 Both take forms and options rather than a model object, so they drive the
-package models and the legacy CHNS forms alike.
+models and small test problems alike.
 """
 
 import contextlib
@@ -65,7 +65,7 @@ class FixedStep:
 
 
 class AdaptiveStepDoubling:
-    """One full step vs two half steps; port of legacy CHNS Solver.adaptive_step."""
+    """One full step vs two half steps; as in the original CHNS solver."""
 
     def __init__(self, s, sold, a, b, dt, mesh, *, newton_options, tolerances,
                  dt_min, dt_max, reassemble_b=False, taskmanager=True, limiter=None):

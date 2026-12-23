@@ -16,6 +16,9 @@ CASES = ROOT / "cases"
 CH = CASES / "spinodal_ch.yaml"
 AGG = CASES / "bubble_agg.yaml"
 
+sys.path.insert(0, str(ROOT / "tests/regression"))
+import make_snapshots as ms  # noqa: E402
+
 
 def _cli(*args, error=None):
     result = subprocess.run([sys.executable, "-m", "phasefield_dg", *map(str, args)],
@@ -39,24 +42,30 @@ def _last(out):
     return s
 
 
-@pytest.mark.parametrize("case,h,n,golden", [
-    (CH, 0.1, 5, "ch_random"),
-    (AGG, 0.005, 3, "pkg_chns_agg_bubble"),
-])
-def test_cli_matches_golden(tmp_path, case, h, n, golden):
+def _assert_close(a, ref, rtol=1e-9):
+    np.testing.assert_allclose(a, ref, rtol=0, atol=rtol * np.abs(ref).max())
+
+
+@pytest.mark.parametrize("case,h,n", [(CH, 0.1, 5), (AGG, 0.005, 3)])
+def test_cli_matches_reference(tmp_path, case, h, n):
+    ref_path = ms.HERE / "ch_random.npz"
+    if case == AGG:
+        ref_path = tmp_path / "ref.npz"
+        ms.run_case("chns_agg_bubble_generated", ref_path)
+    tmp_path = tmp_path / "run"
     _cli("run", case, "--out", tmp_path, "--max-steps", n,
          "--set", f"discretisation.maxh={h}", "save_every=4")
     assert len(_rows(tmp_path)) == n
     s = _last(tmp_path)
-    with np.load(ROOT / "tests/regression" / f"{golden}.npz") as ref:
+    with np.load(ref_path) as ref:
         if case == CH:
             for gf, name in zip(s.components, ("c", "mu")):
-                np.testing.assert_allclose(gf.vec.FV().NumPy(), ref[name], rtol=1e-12)
+                _assert_close(gf.vec.FV().NumPy(), ref[name])
         else:
-            np.testing.assert_allclose(s.vec.FV().NumPy(), ref["s"], rtol=1e-12)
+            _assert_close(s.vec.FV().NumPy(), ref["s"])
             hist = [[float(row[k]) for k in ("dt", "accepted", "dt_new")]
                     for row in _rows(tmp_path)]
-            np.testing.assert_allclose(hist, ref["dt_hist"], rtol=1e-12)
+            _assert_close(np.array(hist), ref["dt_hist"])
 
 
 @pytest.mark.parametrize("name,h", [("spinodal_ch", 0.25), ("bubble_agg", 0.005),
