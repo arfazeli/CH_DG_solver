@@ -16,12 +16,13 @@ class NewtonResult:
 
 
 def solve(s, sold, a, b, *, tol, maxits, components=None,
-          freeze_jacobian=False, freedofs=None, logger=None):
+          freeze_jacobian=False, freedofs=None, inverse="", logger=None):
     """Solve b(s - sold) + a(s) = 0 for s in place.
 
     freeze_jacobian=False re-linearises every iteration (CH);
     True linearises once before the loop (CHNS). components=None stops on
     the total update norm, otherwise on the listed component norms.
+    inverse names the direct solver, by default the one NGSolve picks.
     The caller owns threading (TaskManager)."""
     log = logger or logging.getLogger(__name__)
     mstar = b.mat.CreateMatrix()
@@ -34,8 +35,8 @@ def solve(s, sold, a, b, *, tol, maxits, components=None,
         a.AssembleLinearization(s.vec)
         mstar.AsVector().data = b.mat.AsVector() + a.mat.AsVector()
         if freedofs is None:
-            return mstar.Inverse()
-        return mstar.Inverse(freedofs=freedofs)
+            return mstar.Inverse(inverse=inverse)
+        return mstar.Inverse(freedofs=freedofs, inverse=inverse)
 
     def done(wnorm, comp_norms):
         if components is None:

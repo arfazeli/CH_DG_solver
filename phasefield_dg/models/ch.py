@@ -15,6 +15,10 @@ class CHModel:
     def __init__(self, cfg):
         self.cfg = cfg
 
+    @property
+    def _symmetric(self):
+        return not any(self.cfg.physics.velocity)
+
     def spaces(self, mesh):
         V = fixed_l2(mesh, order=self.cfg.discretisation.order, dgjumps=True)
         return ngs.FESpace([V, V])
@@ -23,6 +27,8 @@ class CHModel:
         phys, disc = self.cfg.physics, self.cfg.discretisation
         c, mu = fes.TrialFunction()
         q, v = fes.TestFunction()
+        if self._symmetric:  # this order of the two equations gives a symmetric matrix
+            q, v = v, q
         dim = fes.mesh.dim
         n = ngs.specialcf.normal(dim)
         alpha = ip_penalty(disc.penalty_param, disc.order)
@@ -65,4 +71,5 @@ class CHModel:
     def newton_options(self, fes):
         ts = self.cfg.time_stepping
         return dict(tol=ts.newton_tol, maxits=ts.newton_maxits, components=None,
-                    freeze_jacobian=False, freedofs=None)
+                    freeze_jacobian=False, freedofs=None,
+                    inverse="sparsecholesky" if self._symmetric else "")
