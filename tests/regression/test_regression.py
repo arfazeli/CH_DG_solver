@@ -15,4 +15,4 @@ import make_snapshots as ms  # noqa: E402
 def test_matches_golden(name, tmp_path):
     out = tmp_path / (name + ".npz")
     ms.run_case(name, out)
-    assert ms.max_rel_diff(out, ms.HERE / (name + ".npz")) <= ms.RTOL
+    assert ms.max_rel_diff(out, ms.HERE / (name + ".npz")) <= ms.RTOL[name]

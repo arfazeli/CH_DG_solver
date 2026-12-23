@@ -7,11 +7,15 @@ name = "phasefield-dg"
 dynamic = ["version"]
 requires-python = ">=3.12"
 dependencies = [
-    "ngsolve==6.2.2404.post51",
+    "ngsolve==6.2.2405",
+    "mkl==2024.2.2; sys_platform == 'linux'",  # NGSolve needs libmkl_rt.so.2
     "numpy==2.0.1",
     "PyYAML==6.0.2",
     "pytest==9.2.0",
 ]
+
+[project.optional-dependencies]
+validation = ["matplotlib==3.9.2"]
 
 [tool.setuptools]
 packages = ["phasefield_dg", "phasefield_dg.models"]

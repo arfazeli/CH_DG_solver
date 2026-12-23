@@ -11,6 +11,7 @@ These are checks on the pure CH solver: `phasefield_dg/models/ch.py` with the co
 ## Running
 
 ```bash
+python -m pip install -e '.[validation]'
 python validation/linear_growth.py                     # case 1, about 9 min
 python validation/fecr_coarsening.py spectral          # spectral reference, about 15 min
 python validation/fecr_coarsening.py dg c0=0.5         # about 75 min each

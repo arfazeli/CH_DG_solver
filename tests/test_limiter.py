@@ -144,7 +144,7 @@ def test_limited_bubble_advances_conservatively():
 
     cfg = Config()
     model = ModelAGG(cfg)
-    mesh = square_mesh(0.005, 0.05, 0.1)
+    mesh = ngs.Mesh(str(ROOT / "tests/regression/bubble.vol"))
     fes = model.spaces(mesh)
     s, sold = ngs.GridFunction(fes), ngs.GridFunction(fes)
     ic.apply(model, s, sold, mesh, cfg)

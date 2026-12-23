@@ -3,8 +3,9 @@
     python tests/regression/make_snapshots.py           # write the goldens
     python tests/regression/make_snapshots.py --check   # run every case twice in tmp, compare
 
-ch_random and chns_h_interface were first written by the original CH and CHNS
-solvers, and the package reproduces them exactly.
+ch_random and chns_h_interface were written by the original CH and CHNS solvers.
+The AGG cases load bubble.vol, because Netgen meshes that rectangle differently
+on macOS and Linux.
 Each case runs in its own subprocess, so NGSolve's global state starts fresh.
 """
 import argparse
@@ -19,7 +20,9 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 CASES = ["ch_random", "chns_h_interface", "chns_agg_bubble", "chns_agg_bubble_limited"]
-RTOL = 1e-12
+# Relative to each array's largest entry; leaves room for macOS/Linux round-off.
+RTOL = dict.fromkeys(CASES, 1e-9) | {"chns_agg_bubble_limited": 1e-7}  # pressure differs by 2e-8
+MASS_ATOL = 1e-14  # limiter mass change is zero up to round-off
 
 
 # ── cases (run inside the child process) ─────────────────────────────────────
@@ -109,13 +112,15 @@ def case_chns_h_interface():
     return _chns_run(cfg, lambda c: ngs.Mesh(unit_square.GenerateMesh(maxh=0.1)))
 
 
-def case_chns_agg_bubble(limiter=False):
+def case_chns_agg_bubble(limiter=False, stored_mesh=True):
     sys.path.insert(0, str(ROOT))
     import ngsolve as ngs
     from netgen.geom2d import SplineGeometry
     from phasefield_dg.config import Config
 
     def mesh_fn(c):
+        if stored_mesh:
+            return ngs.Mesh(str(HERE / "bubble.vol"))
         geo, L = SplineGeometry(), c.discretisation.domain_L
         geo.AddRectangle((0, 0), (L, 2 * L), bcs=["bottom", "right", "top", "left"])
         return ngs.Mesh(geo.GenerateMesh(maxh=L / 10))
@@ -129,6 +134,11 @@ def case_chns_agg_bubble(limiter=False):
 
 def case_chns_agg_bubble_limited():
     return case_chns_agg_bubble(limiter=True)
+
+
+def case_chns_agg_bubble_generated():
+    """Not a golden: reference for the command line, which generates its own mesh."""
+    return case_chns_agg_bubble(stored_mesh=False)
 
 
 # ── driver ───────────────────────────────────────────────────────────────────
@@ -146,6 +156,9 @@ def max_rel_diff(a_path, b_path):
     assert sorted(a.files) == sorted(b.files), (a.files, b.files)
     worst = 0.0
     for k in a.files:
+        if k == "lim_mass":
+            assert np.abs(a[k]).max() < MASS_ATOL and np.abs(b[k]).max() < MASS_ATOL
+            continue
         assert a[k].shape == b[k].shape, (k, a[k].shape, b[k].shape)
         scale = max(np.abs(b[k]).max(), np.finfo(float).tiny)
         worst = max(worst, np.abs(a[k] - b[k]).max() / scale)
@@ -175,7 +188,7 @@ def main():
             t1, t2 = run_case(name, r1), run_case(name, r2)
             d_runs = max_rel_diff(r1, r2)
             d_gold = max_rel_diff(r1, HERE / (name + ".npz"))
-            good = d_runs <= RTOL and d_gold <= RTOL
+            good = max(d_runs, d_gold) <= RTOL[name]
             ok &= good
             print(f"{name}: run-vs-run {d_runs:.2e}  run-vs-golden {d_gold:.2e}  "
                   f"time {t1:.1f}/{t2:.1f} s  {'OK' if good else 'FAIL'}")
