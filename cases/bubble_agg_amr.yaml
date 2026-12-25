@@ -1,0 +1,23 @@
+# Quick rising bubble on a mesh that follows the interface.
+# The coarse mesh and loose tolerances are for trying out amr, not for accurate results.
+model: AGG
+type: bubble
+# The default mobility (2.5e-5) dissolves the bubble by t = 0.15.
+M_mob: 1e-6
+domain_width: 0.05
+domain_height: 0.1
+maxh: 0.005
+amr: true
+amr_levels: 2
+amr_every: 5
+amr_theta: 0.5
+amr_buffer: 1.0e-3
+limiter: true
+local_tol: 1e-2
+local_tol_u: 1e-2
+# Newton needs many more iterations, or fails, with longer steps.
+dt_max: 2e-3
+newton_maxits: 50
+t_final: 0.25
+save_every: 2
+num_threads: 4
