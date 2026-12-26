@@ -37,6 +37,10 @@ class DiscretisationConfig:
     domain_width: float = 0.05
     domain_height: float = 0.1
     amr: bool = False
+    amr_levels: int = 2       # finest cells are about maxh / 2**amr_levels
+    amr_every: int = 5        # accepted steps between adaptations
+    amr_theta: float = 1.4    # allowed change of c across a cell, relative to the phase range
+    amr_buffer: float = 0.0   # extra width refined around the interfaces
     limiter: bool = False
 
 
